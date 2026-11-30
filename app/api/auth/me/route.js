@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ObjectId } from "mongodb";
 import clientPromise from "@/lib/mongodb";
+import { describeServerError } from "@/lib/apiErrors";
 import {
   SESSION_COOKIE,
   SESSION_COOKIE_OPTIONS,
@@ -57,6 +58,16 @@ export async function GET(request) {
     return json({ success: true, user: toPublicUser(user) }, 200);
   } catch (error) {
     console.error("Error en GET /api/auth/me:", error);
+
+    const described = describeServerError(error);
+
+    if (described) {
+      return json(
+        { success: false, error: described.error, code: described.code },
+        described.status,
+      );
+    }
+
     return json(
       { success: false, error: "No se pudo obtener la sesión" },
       500,

@@ -1,12 +1,11 @@
 import mongoose from "mongoose";
+import { normalizeProjectUrl } from "@/lib/projectMatch";
 
 export const PROJECTS_COLLECTION = "projects";
 export const PROJECT_STATUSES = ["active", "archived"];
 
 const NAME_MAX = 80;
 const CLIENT_NAME_MAX = 120;
-// Host local seguido de puerto o path (o nada): "localhost:3000", "127.0.0.1".
-const LOOPBACK_PREFIX = /^(?:localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i;
 
 export function parseProjectInput(input = {}) {
   const name = typeof input.name === "string" ? input.name.trim() : "";
@@ -36,19 +35,15 @@ export function parseProjectInput(input = {}) {
     return { error: "La URL objetivo debe ser un texto" };
   }
 
-  let targetUrl =
+  const rawTargetUrl =
     typeof input.targetUrl === "string" ? input.targetUrl.trim() : "";
 
-  // La URL es opcional: se puede crear el proyecto primero y cargar el sitio
-  // después. Si es local (localhost / 127.0.0.1) se fuerza http://.
-  if (
-    targetUrl &&
-    !/^https?:\/\//i.test(targetUrl) &&
-    LOOPBACK_PREFIX.test(targetUrl)
-  ) {
-    targetUrl = `http://${targetUrl}`;
-  } else if (targetUrl && !/^https?:\/\//i.test(targetUrl)) {
-    targetUrl = `https://${targetUrl}`;
+  // Se guarda una URL canónica (protocolo, host en minúsculas, sin barra
+  // final ni query/hash) para que el match con la pestaña abierta sea estable.
+  const targetUrl = rawTargetUrl ? normalizeProjectUrl(rawTargetUrl) : "";
+
+  if (rawTargetUrl && !targetUrl) {
+    return { error: "La URL objetivo no es válida" };
   }
 
   if (input.status !== undefined && typeof input.status !== "string") {

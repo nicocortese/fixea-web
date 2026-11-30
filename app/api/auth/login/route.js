@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import clientPromise from "@/lib/mongodb";
+import { serverErrorResponse } from "@/lib/apiErrors";
 import {
   SESSION_COOKIE,
   SESSION_COOKIE_OPTIONS,
@@ -20,6 +21,17 @@ const DUMMY_PASSWORD_HASH =
 export async function POST(request) {
   try {
     const body = await request.json().catch(() => null);
+
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "El cuerpo de la petición no es JSON válido",
+        },
+        { status: 400 },
+      );
+    }
+
     const parsed = parseLoginInput(body);
 
     if (parsed.error) {
@@ -81,10 +93,9 @@ export async function POST(request) {
 
     return response;
   } catch (error) {
-    console.error("Error en POST /api/auth/login:", error);
-    return NextResponse.json(
-      { success: false, error: "No se pudo iniciar sesión" },
-      { status: 500 },
-    );
+    return serverErrorResponse(error, {
+      context: "POST /api/auth/login",
+      fallback: "No se pudo iniciar sesión. Intentá de nuevo en unos segundos.",
+    });
   }
 }

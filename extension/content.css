@@ -1196,6 +1196,54 @@ html.fixea-erasing .fixea-pin-badge[data-fixea-status] {
   color: #ff7a9c !important;
 }
 
+.fixea-status-cancel {
+  border: 1px solid #2a2c38 !important;
+  background-color: transparent !important;
+  color: #8b93a7 !important;
+}
+
+.fixea-status-cancel:hover {
+  color: #f1f5f9 !important;
+  border-color: #3a3d4d !important;
+}
+
+.fixea-status-reopen {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+  margin-top: 10px !important;
+  padding-top: 10px !important;
+  border-top: 1px solid #252734 !important;
+}
+
+.fixea-status-reopen[hidden] {
+  display: none !important;
+}
+
+.fixea-status-reopen label {
+  font: 700 10px/1.2 'Montserrat', system-ui, -apple-system, sans-serif !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.04em !important;
+  color: #8b93a7 !important;
+}
+
+.fixea-status-reopen textarea {
+  width: 100% !important;
+  min-height: 54px !important;
+  resize: vertical !important;
+  padding: 8px 10px !important;
+  border-radius: 10px !important;
+  border: 1px solid #2a2c38 !important;
+  background-color: #12131a !important;
+  color: #f1f5f9 !important;
+  font: 400 11px/1.4 'Montserrat', system-ui, -apple-system, sans-serif !important;
+  outline: none !important;
+}
+
+.fixea-status-reopen textarea:focus {
+  border-color: #00e5ff !important;
+}
+
 /* ================= CARD DE CONEXIÓN (SIN PROYECTO) =================
    Reemplaza la toolbar cuando el sitio abierto no está vinculado a ningún
    proyecto del Dashboard. Sin herramientas, sin pines y sin datos mock. */

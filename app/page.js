@@ -683,6 +683,9 @@ useEffect(() => {
       }
     } catch (error) {
       console.error("Error al actualizar el estado del ticket:", error);
+      setTicketsError(
+        error?.message || "No se pudo actualizar el estado del ticket",
+      );
 
       if (previousStatus) {
         setTickets((prev) =>

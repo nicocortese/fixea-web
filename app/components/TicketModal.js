@@ -537,6 +537,20 @@ export default function TicketModal({
                 </p>
               )}
 
+            {ticket?.clientNote && (
+              <div className="rounded-xl border border-[#FF003C]/30 bg-[#FF003C]/10 p-2">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[#FF7A9C]">
+                  Nota del cliente
+                  {formatDateTime(ticket.clientNoteAt)
+                    ? ` · ${formatDateTime(ticket.clientNoteAt)}`
+                    : ""}
+                </p>
+                <p className="text-[11px] text-slate-200 leading-snug whitespace-pre-wrap">
+                  {ticket.clientNote}
+                </p>
+              </div>
+            )}
+
             <div className="bg-[#1F2029] border border-slate-800 rounded-xl p-2 text-xs space-y-1 max-h-16 overflow-y-auto">
               {resolutionHistory.length === 0 && (
                 <p className="text-[11px] italic text-slate-500">

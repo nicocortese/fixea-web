@@ -9,6 +9,7 @@ import {
   hostSuffixes,
   isLoopbackHost,
   projectMatchesOrigin,
+  targetHostVariants,
 } from "@/lib/projectMatch";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +53,7 @@ async function matchProject(request) {
 
     const hosts = isLoopbackHost(current.hostname)
       ? [...new Set([...suffixes, "localhost", "127.0.0.1", "::1"])]
-      : suffixes;
+      : [...new Set(suffixes.flatMap((host) => targetHostVariants(host)))];
 
     const patterns = hosts.map((host) => ({
       targetUrl: { $regex: escapeRegExp(host), $options: "i" },

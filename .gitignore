@@ -38,12 +38,14 @@ yarn-error.log*
 # La extensión necesita estos defaults no sensibles en el repo.
 !.env.development
 !.env.production
+!.env.example
 
 # vercel
 .vercel
 
 # extension build output
 dist-extension/
+dist-extension.zip
 
 # typescript
 *.tsbuildinfo

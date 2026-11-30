@@ -83,13 +83,27 @@ async function getTickets(request) {
       }
     } else {
       const access = await authorizeProjectAccess(request, db, requestedId);
-      if (!access.ok) {
-        return NextResponse.json(
-          { success: false, error: access.error },
-          { status: access.status },
-        );
+
+      if (access.ok) {
+        query.projectId = String(access.project._id);
+      } else {
+        // El cliente que abre el sitio con la extensión no tiene sesión ni Key:
+        // se autoriza por origen, igual que al crear un ticket. Sin esto el
+        // cliente nunca ve el estado actualizado de sus reportes.
+        const bySite = await authorizeBySiteMatch(db, {
+          projectId: requestedId,
+          pageUrl: params.get("origin") || params.get("pageUrl") || "",
+        });
+
+        if (!bySite) {
+          return NextResponse.json(
+            { success: false, error: access.error },
+            { status: access.status },
+          );
+        }
+
+        query.projectId = String(bySite.project._id);
       }
-      query.projectId = String(access.project._id);
     }
 
     if (typeof query.projectId === "string") {

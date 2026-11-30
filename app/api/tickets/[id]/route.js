@@ -29,6 +29,31 @@ async function canDeleteFromSite(request, db, id) {
   const project = await findActiveProject(db, String(ticket.projectId));
   return Boolean(project && projectMatchesOrigin(project.targetUrl, current));
 }
+
+// El cliente valida (o reabre) un reporte desde el sitio, sin sesión ni Key:
+// se autoriza si el origen de la página es el del proyecto del ticket.
+async function canUpdateFromSite(request, db, id, body) {
+  const raw =
+    (typeof body?.pageUrl === "string" && body.pageUrl.trim()) ||
+    new URL(request.url).searchParams.get("pageUrl") ||
+    "";
+
+  let current;
+  try {
+    current = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (!/^https?:$/.test(current.protocol)) return false;
+
+  const ticket = await db
+    .collection("tickets")
+    .findOne(buildTicketQuery(id), { projection: { projectId: 1 } });
+  if (!ticket?.projectId) return false;
+
+  const project = await findActiveProject(db, String(ticket.projectId));
+  return Boolean(project && projectMatchesOrigin(project.targetUrl, current));
+}
 import { PROJECTS_COLLECTION } from "@/models/Project";
 
 async function authorizeTicketAccess(request, db, id, body) {
@@ -152,12 +177,13 @@ async function patchTicket(request, { params }) {
 
     const hasStatus = body?.status !== undefined;
     const hasDevNote = body?.devNote !== undefined;
+    const hasClientNote = body?.clientNote !== undefined;
 
-    if (!hasStatus && !hasDevNote) {
+    if (!hasStatus && !hasDevNote && !hasClientNote) {
       return NextResponse.json(
         {
           success: false,
-          error: "Nada para actualizar. Enviá al menos status o devNote",
+          error: "Nada para actualizar. Enviá al menos status, devNote o clientNote",
         },
         { status: 400 },
       );
@@ -193,6 +219,18 @@ async function patchTicket(request, { params }) {
       updates.devNote = body.devNote.trim().slice(0, 2000);
     }
 
+    if (hasClientNote) {
+      if (typeof body.clientNote !== "string") {
+        return NextResponse.json(
+          { success: false, error: "clientNote debe ser un texto" },
+          { status: 400 },
+        );
+      }
+
+      updates.clientNote = body.clientNote.trim().slice(0, 2000);
+      updates.clientNoteAt = new Date();
+    }
+
     updates.updatedAt = new Date();
 
     const client = await clientPromise;
@@ -200,7 +238,17 @@ async function patchTicket(request, { params }) {
     const tickets = db.collection("tickets");
 
     const denied = await authorizeTicketAccess(request, db, id, body);
-    if (denied) return denied;
+
+    if (denied) {
+      // El cliente del sitio puede aprobar (FINALIZADO) o reabrir (PENDIENTE).
+      const canSiteUpdate =
+        (denied.status === 401 || denied.status === 403) &&
+        hasStatus &&
+        ["FINALIZADO", "PENDIENTE"].includes(updates.status) &&
+        (await canUpdateFromSite(request, db, id, body));
+
+      if (!canSiteUpdate) return denied;
+    }
 
     if (hasStatus) {
       const existing = await tickets.findOne(buildTicketQuery(id), {
@@ -292,6 +340,11 @@ async function patchTicket(request, { params }) {
         updates.verifiedAt = null;
         updates.verifiedBy = null;
         updates.verifiedByName = null;
+
+        if (currentStatus === "FINALIZADO" || currentStatus === "EN_PROCESO") {
+          updates.reopenedAt = new Date();
+          updates.reopenedFrom = currentStatus;
+        }
       }
     }
 
