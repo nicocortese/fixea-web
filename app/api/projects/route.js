@@ -8,6 +8,7 @@ import {
   toObjectId,
 } from "@/lib/projectAccess";
 import { USERS_COLLECTION } from "@/models/User";
+import { INVITES_COLLECTION } from "@/models/ProjectInvite";
 import {
   PROJECTS_COLLECTION,
   ensureProjectIndexes,
@@ -111,6 +112,41 @@ export async function GET(request) {
     );
     const emailOf = (value) => emailById.get(String(value ?? "")) || "";
 
+    // La otra parte del proyecto puede estar vinculada sin haber aceptado la
+    // invitación todavía: en ese caso el email vive en `project_invites`, no en
+    // `collaborators`. Lo devolvemos para poder mostrarlo en el header.
+    const projectIds = projects.map((project) => project._id);
+    const invites = projectIds.length
+      ? await db
+          .collection(INVITES_COLLECTION)
+          .find(
+            { projectId: { $in: projectIds } },
+            { projection: { projectId: 1, email: 1, acceptedAt: 1 } },
+          )
+          .toArray()
+      : [];
+
+    const invitedEmailsByProject = new Map();
+    for (const invite of invites) {
+      const email =
+        typeof invite.email === "string"
+          ? invite.email.trim().toLowerCase()
+          : "";
+      if (!email) continue;
+
+      const key = String(invite.projectId ?? "");
+      const list = invitedEmailsByProject.get(key) || [];
+      // Aceptadas primero, después por orden de inserción.
+      const entry = { email, accepted: Boolean(invite.acceptedAt) };
+      const index = list.findIndex((item) => item.email === email);
+      if (index === -1) {
+        list.push(entry);
+      } else if (entry.accepted) {
+        list[index] = entry;
+      }
+      invitedEmailsByProject.set(key, list);
+    }
+
     return NextResponse.json(
       {
         success: true,
@@ -124,6 +160,11 @@ export async function GET(request) {
           )
             .map(emailOf)
             .filter(Boolean),
+          invitedEmails: (
+            invitedEmailsByProject.get(String(project._id)) || []
+          )
+            .sort((a, b) => Number(b.accepted) - Number(a.accepted))
+            .map((item) => item.email),
         })),
       },
       { status: 200 },

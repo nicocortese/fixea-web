@@ -17,6 +17,19 @@ const CLIENT_MODAL_HINT = "mt-1 truncate text-[10.5px] text-slate-500";
 const CLIENT_MODAL_GHOST_BUTTON =
   "cursor-pointer rounded-xl border border-transparent px-4 py-2 text-xs font-semibold text-slate-400 transition-colors hover:border-[#2A2C38] hover:text-[#F4F4F6]";
 
+// Email de la otra parte del proyecto (el programador, desde el panel del
+// cliente). Si todavía no se unió, mostramos el email al que se envió la
+// invitación para que el badge DEV nunca quede vacío sin motivo.
+function counterpartEmailOf(project) {
+  if (!project) return "";
+  if (project.membership === "owner") {
+    return (
+      project.collaboratorEmails?.[0] || project.invitedEmails?.[0] || ""
+    );
+  }
+  return project.ownerEmail || "";
+}
+
 async function requestProjectInvite(projectId, email) {
   try {
     const res = await fetch("/api/projects/invite", {
@@ -214,14 +227,7 @@ export default function ClientePage() {
         const id = String(project.id ?? project._id);
         setProjectId(id);
         setProjectName(project.name ?? "");
-        const collaborators = Array.isArray(project.collaboratorEmails)
-          ? project.collaboratorEmails.filter(Boolean)
-          : [];
-        setPartnerEmail(
-          project.membership === "owner"
-            ? collaborators[0] || ""
-            : project.ownerEmail || "",
-        );
+        setPartnerEmail(counterpartEmailOf(project));
         setProjectTargetUrl(project.targetUrl ?? "");
         window.localStorage.setItem("fixea_project_id", id);
         window.localStorage.setItem("fixea_project", project.name ?? "");
