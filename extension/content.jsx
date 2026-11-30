@@ -2185,10 +2185,11 @@ import ClientToolbar from "../app/components/ClientToolbar";
     });
   }
 
+  // El modo por defecto (comentario/ticket) usa el cursor nativo `crosshair`
+  // vía `html.fixea-drawing`, sin SVG propio: el "+" tiene que ser el del
+  // sistema para que se sienta como un clic normal.
   const CURSOR_OFFSETS = {
-    ticket: [12, 12],
     erase: [4, 20],
-    pin: [2, 22],
     draw: [2, 22],
     highlight: [2, 22],
     arrow: [2, 2],
@@ -2197,9 +2198,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
   };
 
   const CURSOR_FALLBACK = {
-    ticket: "crosshair",
     erase: "cell",
-    pin: "crosshair",
     draw: "crosshair",
     highlight: "crosshair",
     arrow: "crosshair",
@@ -2225,10 +2224,6 @@ import ClientToolbar from "../app/components/ClientToolbar";
       case "erase":
         svg = `<svg ${common} fill='white' stroke='${tint}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m7 21-4.3-4.3a1 1 0 0 1 0-1.4l13-13a1 1 0 0 1 1.4 0l4.3 4.3a1 1 0 0 1 0 1.4l-13 13a1 1 0 0 1-1.4 0z'/><path d='M22 21H7'/><path d='m5 11 9 9'/></svg>`;
         break;
-      case "ticket":
-        svg = `<svg ${common} fill='none' stroke-linecap='round'><path d='M12 3v18M3 12h18' stroke='#0B0C10' stroke-width='5'/><path d='M12 3v18M3 12h18' stroke='${tint}' stroke-width='2.5'/><circle cx='12' cy='12' r='2' fill='#F1F5F9' stroke='#0B0C10' stroke-width='1'/></svg>`;
-        break;
-      case "pin":
       case "draw":
       case "highlight":
         svg = `<svg ${common} fill='${tint}' fill-opacity='0.28' stroke='${tint}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z'/><path d='m15 5 4 4'/></svg>`;
@@ -3170,8 +3165,10 @@ import ClientToolbar from "../app/components/ClientToolbar";
           removeConnectCard();
           if (!serverReachable) showOfflineBanner();
           buildToolbar();
-          setMode("pin");
-          sendResponse({ active: mode === "pin" });
+          // Modo por defecto: comentario/ticket con cursor crosshair. No
+          // forzamos la herramienta "pin" para no dejar el cursor pegado.
+          setMode(null);
+          sendResponse({ active: true });
         });
 
         return true;
@@ -3485,10 +3482,10 @@ import ClientToolbar from "../app/components/ClientToolbar";
       footer = `
         <div class="fixea-status-actions">
           <button type="button" data-action="approve" class="fixea-status-btn fixea-status-approve">
-            Aprobar / Confirmar arreglo
+            Confirmar arreglo
           </button>
           <button type="button" data-action="reject" class="fixea-status-btn fixea-status-reject">
-            Reabrir / Sigue roto
+            Sigue roto
           </button>
         </div>
         ${reopenForm}`;
@@ -3497,7 +3494,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
         <p class="fixea-status-note fixea-status-ok">Arreglo aprobado. Si volvió a fallar, podés reabrirlo.</p>
         <div class="fixea-status-actions">
           <button type="button" data-action="reject" class="fixea-status-btn fixea-status-reject">
-            Reabrir / Sigue roto
+            Sigue roto
           </button>
         </div>
         ${reopenForm}`;

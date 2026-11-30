@@ -319,14 +319,20 @@ function normalizeProject(project) {
     collaboratorEmails: Array.isArray(project.collaboratorEmails)
       ? project.collaboratorEmails.filter(Boolean)
       : [],
+    invitedEmails: Array.isArray(project.invitedEmails)
+      ? project.invitedEmails.filter(Boolean)
+      : [],
   };
 }
 
 function counterpartEmail(project) {
   if (!project) return "";
-  return project.membership === "owner"
-    ? project.collaboratorEmails?.[0] || ""
-    : project.ownerEmail || "";
+  if (project.membership === "owner") {
+    return (
+      project.collaboratorEmails?.[0] || project.invitedEmails?.[0] || ""
+    );
+  }
+  return project.ownerEmail || "";
 }
 
 function normalizeName(value) {

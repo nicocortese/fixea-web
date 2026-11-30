@@ -61,18 +61,6 @@ function PencilIcon({ isSelected }) {
   );
 }
 
-function PinIcon({ isSelected }) {
-  return (
-    <svg width="24" height="24" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg"
-      style={{ filter: isSelected ? "drop-shadow(0px 4px 10px rgba(241, 245, 249, 0.50))" : "none" }}>
-      <g opacity={isSelected ? "1" : "0.8"}>
-        <path d="M16 1.5C9.649 1.5 4.5 6.649 4.5 13c0 8.313 11.5 17.5 11.5 17.5S27.5 21.313 27.5 13c0-6.351-5.149-11.5-11.5-11.5Z" fill="#F1F5F9"/>
-        <circle cx="16" cy="12.75" r="4.25" fill="#0B0C10"/>
-      </g>
-    </svg>
-  );
-}
-
 function StickerIcon({ isSelected }) {
   return (
     <svg width="24" height="24" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg"
@@ -246,15 +234,6 @@ export default function ClientToolbar({
             )}
             <ToolBtn title="Resaltador" onClick={() => toggleTool("highlight")}>
               <HighlighterIcon isSelected={mode === "highlight"} />
-            </ToolBtn>
-          </div>
-
-          <div className="relative flex items-center justify-center">
-            {mode === "pin" && isColorTool(mode) && (
-              <ColorPickerSVG activeColor={activeColor} onSelectColor={onColorChange} />
-            )}
-            <ToolBtn title="Pin / Comentario" onClick={() => toggleTool("pin")}>
-              <PinIcon isSelected={mode === "pin"} />
             </ToolBtn>
           </div>
 
