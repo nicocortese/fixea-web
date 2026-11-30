@@ -96,13 +96,26 @@ function LoginForm() {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
         body: JSON.stringify(payload),
       });
 
       const data = await res.json().catch(() => null);
 
       if (!res.ok || !data?.success || !data?.user) {
-        setError(data?.error || "No se pudo completar la operación");
+        const fallbackMessage =
+          res.status === 401
+            ? "Email o contraseña incorrectos."
+            : res.status === 409
+              ? "Ya existe una cuenta con ese email."
+              : res.status === 503
+                ? "El servidor todavía no está listo para autenticar. Revisá MONGODB_URI y JWT_SECRET."
+                : res.status >= 500
+                  ? `El servidor falló al procesar la solicitud (HTTP ${res.status}). Intentá de nuevo.`
+                  : "No se pudo completar la operación.";
+
+        setError(data?.error || fallbackMessage);
         return;
       }
 
@@ -116,7 +129,9 @@ function LoginForm() {
       router.refresh();
     } catch (fetchError) {
       console.error("Error al autenticar:", fetchError);
-      setError("No se pudo conectar con el servidor. Intentá de nuevo.");
+      setError(
+        "No pudimos conectar con el servidor de FIXEA. Revisá tu conexión e intentá de nuevo.",
+      );
     } finally {
       setLoading(false);
     }

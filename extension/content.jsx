@@ -1329,7 +1329,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
     return [...local, ...remoteOnly];
   }
 
-  function patchLocalTicketStatus(remoteId, status, devNote) {
+  function patchLocalTicketStatus(remoteId, status, devNote, extra = {}) {
     let changed = false;
 
     const next = getTickets().map((ticket) => {
@@ -1339,6 +1339,12 @@ import ClientToolbar from "../app/components/ClientToolbar";
         ...ticket,
         status,
         devNote: devNote !== undefined ? devNote : ticket.devNote,
+        clientNote:
+          extra.clientNote !== undefined ? extra.clientNote : ticket.clientNote,
+        clientNoteAt:
+          extra.clientNoteAt !== undefined
+            ? extra.clientNoteAt
+            : ticket.clientNoteAt,
       };
     });
 
@@ -1555,7 +1561,11 @@ import ClientToolbar from "../app/components/ClientToolbar";
     remoteRefreshInFlight = true;
 
     sendToBackground(
-      { action: "list_tickets", projectId: linkedProjectId },
+      {
+        action: "list_tickets",
+        projectId: linkedProjectId,
+        pageUrl: location.href,
+      },
       (response) => {
         remoteRefreshInFlight = false;
 
@@ -2577,6 +2587,27 @@ import ClientToolbar from "../app/components/ClientToolbar";
 
     const toolbarContainer = document.createElement("div");
     toolbarContainer.id = "fixea-toolbar-container";
+
+    // El contenedor vive en el DOM del sitio anfitrión: fijamos su caja por
+    // inline style para que un reset de CSS externo no lo oculte ni lo mueva.
+    Object.assign(toolbarContainer.style, {
+      position: "fixed",
+      top: "0",
+      left: "0",
+      width: "0",
+      height: "0",
+      margin: "0",
+      padding: "0",
+      border: "0",
+      background: "transparent",
+      display: "block",
+      visibility: "visible",
+      opacity: "1",
+      transform: "none",
+      pointerEvents: "none",
+      zIndex: "2147483000",
+    });
+
     document.body.appendChild(toolbarContainer);
 
     toolbarContainer.addEventListener("click", (e) => e.stopPropagation());
@@ -2589,7 +2620,6 @@ import ClientToolbar from "../app/components/ClientToolbar";
 
     const styleElement = document.createElement("style");
     styleElement.textContent = `
-      @import url('https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css');
       :host { all: initial; }
       .fixea-shadow-root {
         color: #F1F5F9;
@@ -2631,7 +2661,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
       .bg-\\[\\#F1F5F9\\]\\/50 { background-color: rgba(241, 245, 249, 0.5); }
       .shrink-0 { flex-shrink: 0; }
       .overflow-visible { overflow: visible; }
-      .z-\\[80\\] { z-index: 80; }
+      .z-\\[80\\] { z-index: 2147483001; }
       .shadow-\\[0px_5px_4px_rgba\\(30\\2c 30\\2c 30\\2c 0\\.50\\)\\] { box-shadow: 0px 5px 4px rgba(30, 30, 30, 0.5); }
       .transition-transform { transition-property: transform; transition-duration: 150ms; transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
       .focus\\:outline-none:focus { outline: none; }
@@ -2643,7 +2673,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
       .bottom-6 { bottom: 1.5rem; }
       .right-6 { right: 1.5rem; }
       .right-\\[32px\\] { right: 32px; }
-      .z-\\[70\\] { z-index: 70; }
+      .z-\\[70\\] { z-index: 2147483000; }
       .flex { display: flex; }
       .flex-col { flex-direction: column; }
       .items-center { align-items: center; }
@@ -2719,7 +2749,14 @@ import ClientToolbar from "../app/components/ClientToolbar";
     };
 
     const root = ReactDOM.createRoot(shadowContainer);
-    root.render(<ToolbarWrapper />);
+
+    try {
+      root.render(<ToolbarWrapper />);
+    } catch (error) {
+      console.warn("Fixea: no se pudo montar la barra de herramientas", error);
+      toolbarContainer.remove();
+      return;
+    }
 
     renderSavedAnnotations();
     retryPendingTickets();
@@ -3018,6 +3055,19 @@ import ClientToolbar from "../app/components/ClientToolbar";
           if (!serverReachable) setServerReachable(true, { notify: false });
 
           if (!response.match) {
+            // Si ya teníamos un proyecto cacheado y válido para este sitio,
+            // no desmontamos la barra: el server pudo fallar el match por una
+            // URL sin protocolo/www. Preferimos mantener la herramienta viva.
+            if (canAnnotate(env)) {
+              log(
+                `${pageOrigin} no matcheó, pero hay un proyecto cacheado válido: ` +
+                  "mantengo la barra de herramientas.",
+              );
+              if (recoverSpaRoute404()) return;
+              mountProjectEnvironment(env);
+              return;
+            }
+
             log(
               `${pageOrigin} no coincide con ningún proyecto activo. ` +
                 "Revisá la URL objetivo del proyecto en el Dashboard.",
@@ -3412,6 +3462,22 @@ import ClientToolbar from "../app/components/ClientToolbar";
   function statusPopoverMarkup(ann, status) {
     const color = STATUS_STYLES[status].color;
     const canVerify = status === "EN_PROCESO" && !!remoteIdOf(ann);
+    const canReopen = status === "FINALIZADO" && !!remoteIdOf(ann);
+
+    const reopenForm = `
+        <div class="fixea-status-reopen" hidden>
+          <label for="fixea-reopen-note">¿Qué sigue fallando?</label>
+          <textarea id="fixea-reopen-note" rows="2" maxlength="2000"
+            placeholder="Contale al programador qué parte sigue rota (opcional)"></textarea>
+          <div class="fixea-status-actions">
+            <button type="button" data-action="reject-cancel" class="fixea-status-btn fixea-status-cancel">
+              Cancelar
+            </button>
+            <button type="button" data-action="reject-confirm" class="fixea-status-btn fixea-status-reject">
+              Enviar y reabrir
+            </button>
+          </div>
+        </div>`;
 
     let footer = "";
 
@@ -3419,12 +3485,22 @@ import ClientToolbar from "../app/components/ClientToolbar";
       footer = `
         <div class="fixea-status-actions">
           <button type="button" data-action="approve" class="fixea-status-btn fixea-status-approve">
-            Aprobar corrección
+            Aprobar / Confirmar arreglo
           </button>
           <button type="button" data-action="reject" class="fixea-status-btn fixea-status-reject">
-            Sigue roto
+            Reabrir / Sigue roto
           </button>
-        </div>`;
+        </div>
+        ${reopenForm}`;
+    } else if (canReopen) {
+      footer = `
+        <p class="fixea-status-note fixea-status-ok">Arreglo aprobado. Si volvió a fallar, podés reabrirlo.</p>
+        <div class="fixea-status-actions">
+          <button type="button" data-action="reject" class="fixea-status-btn fixea-status-reject">
+            Reabrir / Sigue roto
+          </button>
+        </div>
+        ${reopenForm}`;
     } else if (status === "FINALIZADO") {
       footer = `<p class="fixea-status-note fixea-status-ok">Corrección verificada por el cliente.</p>`;
     } else if (status === "EN_PROCESO") {
@@ -3482,9 +3558,33 @@ import ClientToolbar from "../app/components/ClientToolbar";
         event.preventDefault();
         event.stopPropagation();
 
-        const nextStatus =
-          button.dataset.action === "approve" ? "FINALIZADO" : "PENDIENTE";
-        verifyTicket(ann, nextStatus, popover);
+        const action = button.dataset.action;
+        const reopenForm = popover.querySelector(".fixea-status-reopen");
+        const noteField = popover.querySelector("#fixea-reopen-note");
+
+        if (action === "approve") {
+          verifyTicket(ann, "FINALIZADO", popover, "");
+          return;
+        }
+
+        if (action === "reject" || action === "reopen") {
+          if (!reopenForm) {
+            verifyTicket(ann, "PENDIENTE", popover, "");
+            return;
+          }
+          reopenForm.hidden = false;
+          noteField?.focus();
+          return;
+        }
+
+        if (action === "reject-cancel") {
+          if (reopenForm) reopenForm.hidden = true;
+          return;
+        }
+
+        if (action === "reject-confirm") {
+          verifyTicket(ann, "PENDIENTE", popover, noteField?.value || "");
+        }
       });
     });
 
@@ -3497,7 +3597,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
     if (badge) badge.setAttribute("aria-expanded", "true");
   }
 
-  function verifyTicket(ann, nextStatus, popover) {
+  function verifyTicket(ann, nextStatus, popover, clientNote = "") {
     const remoteId = remoteIdOf(ann);
 
     if (!remoteId) {
@@ -3510,13 +3610,17 @@ import ClientToolbar from "../app/components/ClientToolbar";
       button.disabled = true;
     });
 
+    const note = typeof clientNote === "string" ? clientNote.trim() : "";
+
     sendToBackground(
       {
         action: "update_ticket_status",
         remoteId,
         status: nextStatus,
         projectId: linkedProjectId,
+        pageUrl: location.href,
         verifiedByName: currentReporterName || projectClientName || "",
+        clientNote: nextStatus === "PENDIENTE" ? note : "",
       },
       (response) => {
         if (!response?.ok) {
@@ -3542,8 +3646,15 @@ import ClientToolbar from "../app/components/ClientToolbar";
         ann.status = nextStatus;
         if (updated.devNote !== undefined) ann.devNote = updated.devNote;
         if (ann.remoteId === undefined) ann.remoteId = remoteId;
+        if (nextStatus === "PENDIENTE") {
+          ann.clientNote = updated.clientNote ?? note;
+          ann.clientNoteAt = updated.clientNoteAt ?? new Date().toISOString();
+        }
 
-        patchLocalTicketStatus(remoteId, nextStatus, updated.devNote);
+        patchLocalTicketStatus(remoteId, nextStatus, updated.devNote, {
+          clientNote: ann.clientNote,
+          clientNoteAt: ann.clientNoteAt,
+        });
 
         remoteTickets = remoteTickets.map((ticket) =>
           String(ticket._id ?? ticket.id) === remoteId
@@ -3551,6 +3662,8 @@ import ClientToolbar from "../app/components/ClientToolbar";
                 ...ticket,
                 status: nextStatus,
                 devNote: updated.devNote ?? ticket.devNote,
+                clientNote: updated.clientNote ?? ticket.clientNote,
+                clientNoteAt: updated.clientNoteAt ?? ticket.clientNoteAt,
               }
             : ticket,
         );
@@ -3560,9 +3673,13 @@ import ClientToolbar from "../app/components/ClientToolbar";
         if (ann.type === "sticker") renderSavedAnnotations();
 
         if (nextStatus === "FINALIZADO") {
-          showToast("Fix aprobado correctamente", "success");
+          showToast("Fix aprobado. ¡Gracias por confirmar!", "success");
         } else {
-          showToast("Ticket devuelto a pendientes");
+          showToast(
+            note
+              ? "Ticket reabierto y nota enviada al programador"
+              : "Ticket reabierto. El programador ya puede verlo.",
+          );
         }
       },
     );

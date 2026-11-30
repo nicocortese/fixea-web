@@ -548,9 +548,11 @@ async function notifyDashboardTicketsChanged() {
   }
 }
 
-async function listTickets(projectId) {
+async function listTickets(projectId, pageUrl) {
   const apiBase = await getApiBase();
   const id = typeof projectId === "string" ? projectId.trim() : "";
+  const origin =
+    typeof pageUrl === "string" && pageUrl.trim() ? pageUrl.trim() : "";
 
   if (!/^[a-f0-9]{24}$/i.test(id)) {
     return {
@@ -561,7 +563,9 @@ async function listTickets(projectId) {
     };
   }
 
-  const endpoint = `${apiBase}/api/tickets?compact=1&projectId=${encodeURIComponent(id)}`;
+  const endpoint =
+    `${apiBase}/api/tickets?compact=1&projectId=${encodeURIComponent(id)}` +
+    (origin ? `&origin=${encodeURIComponent(origin)}` : "");
 
   try {
     const res = await fetchWithTimeout(endpoint, {
@@ -596,11 +600,20 @@ async function listTickets(projectId) {
 
 const UPDATABLE_STATUSES = ["PENDIENTE", "EN_PROCESO", "FINALIZADO"];
 
-async function updateTicketStatus(remoteId, status, projectId, preferredName) {
+async function updateTicketStatus(
+  remoteId,
+  status,
+  projectId,
+  preferredName,
+  pageUrl,
+  clientNote,
+) {
   const apiBase = await getApiBase();
   const id = typeof remoteId === "string" ? remoteId.trim() : "";
   const nextStatus =
     typeof status === "string" ? status.trim().toUpperCase() : "";
+  const page = typeof pageUrl === "string" ? pageUrl.trim() : "";
+  const note = typeof clientNote === "string" ? clientNote.trim() : "";
 
   if (!id || !UPDATABLE_STATUSES.includes(nextStatus)) {
     return {
@@ -636,6 +649,8 @@ async function updateTicketStatus(remoteId, status, projectId, preferredName) {
       },
       body: JSON.stringify({
         status: nextStatus,
+        ...(page ? { pageUrl: page } : {}),
+        ...(note && nextStatus === "PENDIENTE" ? { clientNote: note } : {}),
         ...(nextStatus === "FINALIZADO" && verifiedByName
           ? { verifiedByName }
           : {}),
@@ -1113,7 +1128,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.action === "list_tickets") {
-    listTickets(message.projectId)
+    listTickets(message.projectId, message.pageUrl)
       .then((response) => sendResponse(response))
       .catch((error) => {
         console.error("Fixea: error al listar los tickets", error);
@@ -1132,6 +1147,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       message.status,
       message.projectId,
       message.verifiedByName,
+      message.pageUrl,
+      message.clientNote,
     )
       .then((response) => sendResponse(response))
       .catch((error) => {
