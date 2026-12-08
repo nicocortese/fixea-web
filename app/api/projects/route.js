@@ -243,9 +243,12 @@ export async function POST(request) {
     if (!owner) return unauthorized();
 
     if (!isAdminUser(owner) && owner.plan !== "pro") {
+      // El límite Free aplica al dueño del proyecto (el Programador que lo
+      // crea). Contamos tanto `ownerId` como el `userId` legacy para no dejar
+      // pasar proyectos viejos.
       const ownedProjects = await projects.countDocuments({
-        ownerId,
         status: { $ne: "archived" },
+        $or: [{ ownerId }, { userId: ownerId }],
       });
 
       if (ownedProjects >= 1) {

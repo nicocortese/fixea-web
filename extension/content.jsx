@@ -4285,18 +4285,37 @@ import ClientToolbar from "../app/components/ClientToolbar";
         synced: false,
       };
 
-      if (ticket.videoUrl) {
-        const isDataUrl = /^data:video\//i.test(ticket.videoUrl);
-        console.info(
-          `Fixea: adjuntando video (${ticket.videoUrl.length} chars, ${
-            isDataUrl ? "data URL" : "formato inesperado"
-          }).`,
-        );
-        if (!isDataUrl) {
+      // Un ticket de video SIN grabación válida crearía un documento roto
+      // (tarjeta VIDEO + /media 404). Frenamos acá, antes de guardar/enviar.
+      if (ticket.type === "video") {
+        const isDataUrl = /^data:video\//i.test(ticket.videoUrl || "");
+        if (!ticket.videoUrl || !isDataUrl) {
           console.error(
-            "Fixea: el video no es una data URL válida; el servidor lo va a rechazar.",
+            "Fixea: ticket de video sin data URL válida; no se envía.",
+            {
+              hasVideoUrl: Boolean(ticket.videoUrl),
+              length: ticket.videoUrl ? ticket.videoUrl.length : 0,
+            },
           );
+          showToast(
+            "No se pudo preparar la grabación. Volvé a grabar el video.",
+            "danger",
+          );
+          return;
         }
+        if (ticket.videoUrl.length > 4000000) {
+          console.error(
+            `Fixea: grabación demasiado grande (${ticket.videoUrl.length} chars).`,
+          );
+          showToast(
+            "La grabación es demasiado grande. Grabá un video más corto.",
+            "danger",
+          );
+          return;
+        }
+        console.info(
+          `Fixea: adjuntando video (${ticket.videoUrl.length} chars, data URL).`,
+        );
       }
 
       try {
@@ -4308,7 +4327,15 @@ import ClientToolbar from "../app/components/ClientToolbar";
         warnContextInvalidated(error);
       }
 
-      saveTicket(ticket);
+      if (ticket.type !== "video") {
+        saveTicket(ticket);
+      } else {
+        // El base64 de un video excede la cuota de localStorage (~5 MB), así
+        // que no lo persistimos: se envía directo desde memoria.
+        console.info(
+          "Fixea: ticket de video no se persiste en localStorage (cuota); envío directo.",
+        );
+      }
 
       ann.title = titleText;
       const isSticker = ann.type === "sticker";
@@ -4322,7 +4349,20 @@ import ClientToolbar from "../app/components/ClientToolbar";
       syncTicket(ticket, {
         onDone: (ok) => {
           sendBtn.classList.remove("fixea-is-loading");
-          if (label) label.textContent = ok ? "¡ENVIADO!" : "GUARDADO LOCAL";
+          const isVideoTicket = ticket.type === "video";
+          if (label) {
+            label.textContent = ok
+              ? "¡ENVIADO!"
+              : isVideoTicket
+                ? "NO ENVIADO"
+                : "GUARDADO LOCAL";
+          }
+          if (!ok && isVideoTicket) {
+            showToast(
+              "No se pudo enviar la grabación. Revisá tu conexión e intentá de nuevo.",
+              "danger",
+            );
+          }
           setTimeout(() => {
             modal.remove();
             if (isSticker || annotationsDirty) renderSavedAnnotations();
