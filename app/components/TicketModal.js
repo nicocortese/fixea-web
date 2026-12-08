@@ -182,7 +182,14 @@ export default function TicketModal({
         const data = await res.json().catch(() => null);
         if (cancelled) return;
         if (!res.ok || !data?.success) {
-          throw new Error(data?.error || "No se pudo cargar el video.");
+          // Mostramos el status real para poder diagnosticar (401/403/404/500)
+          // en vez de un mensaje genérico que esconde la causa.
+          const detail =
+            data?.error ||
+            (res.status === 404
+              ? "El ticket no tiene un video guardado."
+              : "No se pudo cargar el video.");
+          throw new Error(`Error ${res.status}: ${detail}`);
         }
         setMediaVideoUrl(data.videoUrl || null);
         setMediaError(null);

@@ -254,6 +254,23 @@ async function createTicket(request) {
       );
     }
 
+    // Un ticket marcado como video DEBE traer la grabación. Antes se guardaba
+    // con `videoUrl: null` y la tarjeta mostraba VIDEO pero /media devolvía
+    // "El ticket no tiene video". Preferimos fallar explícito y temprano.
+    if ((body?.type === "video" || body?.hasVideo === true) && !videoUrl) {
+      console.warn(
+        "Fixea: POST /api/tickets rechazado — ticket de tipo video sin videoUrl.",
+      );
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "El ticket es de tipo video pero no incluye la grabación (videoUrl vacío). Actualizá la extensión y volvé a grabar.",
+        },
+        { status: 400, headers: CORS_HEADERS },
+      );
+    }
+
     const screenshotUrl = normalizeScreenshot(body);
 
     if (
