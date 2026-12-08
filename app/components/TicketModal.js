@@ -326,11 +326,11 @@ export default function TicketModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0C10]/80 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0B0C10]/80 backdrop-blur-sm p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg max-h-[95vh] bg-[#1F2029] rounded-3xl overflow-hidden neon-border-gradient shadow-2xl relative my-auto"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain bg-[#1F2029] rounded-3xl neon-border-gradient shadow-2xl relative my-auto"
       >
         <button
           onClick={onClose}
@@ -399,7 +399,7 @@ export default function TicketModal({
                 controls
                 playsInline
                 preload="metadata"
-                className="max-h-56 w-full rounded-xl bg-black"
+                className="max-h-[320px] w-full rounded-xl bg-black object-contain"
               />
             ) : (
               <p className="rounded-xl border border-[#FF007F]/30 bg-[#FF007F]/10 px-3 py-3 text-center text-[11px] font-semibold text-[#FF8FBF]">
