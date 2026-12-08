@@ -113,12 +113,51 @@ function normalizeApiBase(value) {
   return raw || DEFAULT_API_BASE;
 }
 
+function originOf(value) {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return "";
+  }
+}
+
+// El backend queda FIJADO al origen con el que se compiló la extensión
+// (__FIXEA_API_BASE__). Antes se aceptaba cualquier `fixea_api_base` guardado
+// que no fuera loopback: alcanzaba con abrir una vez otra URL de FIXEA (por
+// ejemplo la URL única de un deployment viejo de Vercel, que también tiene el
+// <meta name="fixea-dashboard">) para que TODOS los tickets se enviaran a ese
+// deployment viejo, que escribe en la misma base de Atlas pero sin guardar el
+// video ni notificar al programador. Sólo en desarrollo (base loopback) se
+// permite apuntar a otro puerto local.
 function resolveApiBase(storedBase) {
   const raw = normalizeApiBase(storedBase);
-  return isLoopbackBase(raw) === isLoopbackBase(DEFAULT_API_BASE)
-    ? raw
-    : DEFAULT_API_BASE;
+  if (isLoopbackBase(DEFAULT_API_BASE)) {
+    return isLoopbackBase(raw) ? raw : DEFAULT_API_BASE;
+  }
+  return originOf(raw) === originOf(DEFAULT_API_BASE) ? raw : DEFAULT_API_BASE;
 }
+
+// Limpia un `fixea_api_base` que apunte a otro origen (quedó guardado por
+// versiones anteriores) para que nada vuelva a leerlo.
+function purgeForeignApiBase() {
+  try {
+    chrome.storage.local.get(["fixea_api_base"], (result) => {
+      if (chrome.runtime.lastError) return;
+      const stored = result && result.fixea_api_base;
+      if (typeof stored !== "string" || !stored.trim()) return;
+      if (resolveApiBase(stored) !== normalizeApiBase(stored)) {
+        console.warn(
+          `Fixea: se descarta fixea_api_base=${stored}; la API es ${DEFAULT_API_BASE}.`,
+        );
+        chrome.storage.local.remove(["fixea_api_base", MATCH_CACHE_KEY]);
+      }
+    });
+  } catch (error) {
+    console.warn("Fixea: no se pudo validar fixea_api_base", error);
+  }
+}
+
+purgeForeignApiBase();
 
 function getApiBase() {
   return new Promise((resolve) => {
@@ -166,6 +205,7 @@ async function fetchWithTimeout(endpoint, options = {}, timeoutMs) {
 }
 
 chrome.runtime.onStartup?.addListener(() => {
+  purgeForeignApiBase();
   syncProjectKeysFromServer({ force: true });
 });
 
@@ -182,9 +222,9 @@ chrome.runtime.onInstalled.addListener(() => {
     if (
       typeof stored === "string" &&
       stored.trim() &&
-      isLoopbackBase(stored) !== isLoopbackBase(DEFAULT_API_BASE)
+      resolveApiBase(stored) !== normalizeApiBase(stored)
     ) {
-      chrome.storage.local.remove("fixea_api_base");
+      chrome.storage.local.remove(["fixea_api_base", MATCH_CACHE_KEY]);
     }
   });
 });
@@ -502,7 +542,11 @@ async function createTicket(payload) {
       data
     );
   } else {
-    console.log(`Fixea: ticket enviado a ${endpoint} (${res.status})`);
+    console.log(
+      `Fixea: ticket enviado a ${endpoint} (${res.status}, build ${
+        res.headers.get("x-fixea-build") || "desconocido"
+      })`
+    );
     notifyDashboardTicketsChanged();
   }
 

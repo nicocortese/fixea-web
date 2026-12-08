@@ -103,12 +103,11 @@ export default function TicketModal({
     : ticket?.id
       ? String(ticket.id)
       : "";
-  const hasVideo = Boolean(
-    ticket?.hasVideo ||
-      ticket?.videoUrl ||
-      ticket?.type === "video" ||
-      ticket?.mediaType === "video",
-  );
+  // Sólo se pide /media cuando el servidor confirma que la grabación está
+  // guardada (`hasVideo`). Un ticket `type: "video"` sin grabación
+  // (`videoMissing`, creado por un deployment viejo) no tiene nada que pedir.
+  const hasVideo = Boolean(ticket?.hasVideo || ticket?.videoUrl);
+  const videoMissing = !hasVideo && ticket?.type === "video";
   // Si el listado ya trae el video (vista cliente) no hace falta pedirlo.
   const directVideoUrl =
     ticket?.videoUrl ||
@@ -371,6 +370,16 @@ export default function TicketModal({
             </span>
           )}
         </button>
+
+        {videoMissing && (
+          <div className="border-b border-slate-800 bg-[#0B0C10] p-2.5">
+            <p className="rounded-xl border border-slate-700 bg-slate-800/40 px-3 py-3 text-center text-[11px] font-semibold text-slate-300">
+              Este ticket se creó como video, pero la grabación nunca llegó al
+              servidor (se envió a una versión vieja de FIXEA). Pedile al
+              cliente que actualice la extensión y lo vuelva a grabar.
+            </p>
+          </div>
+        )}
 
         {hasVideo && (
           <div className="border-b border-slate-800 bg-[#0B0C10] p-2.5">

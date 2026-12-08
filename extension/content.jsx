@@ -36,14 +36,32 @@ import ClientToolbar from "../app/components/ClientToolbar";
     return LOOPBACK_RE.test(typeof value === "string" ? value.trim() : "");
   }
 
+  function originOf(value) {
+    try {
+      return new URL(value).origin;
+    } catch (error) {
+      return "";
+    }
+  }
+
+  // La API queda fijada al origen compilado (__FIXEA_API_BASE__). Sólo en
+  // desarrollo (loopback) se acepta otro puerto local. Ver background.js.
   function resolveStoredApiBase(value) {
     const raw =
       typeof value === "string" ? value.trim().replace(/\/+$/, "") : "";
     if (!raw) return DASHBOARD_ORIGIN;
 
-    return isLoopbackBase(raw) === isLoopbackBase(DASHBOARD_ORIGIN)
-      ? raw
-      : DASHBOARD_ORIGIN;
+    if (isLoopbackBase(DASHBOARD_ORIGIN)) {
+      return isLoopbackBase(raw) ? raw : DASHBOARD_ORIGIN;
+    }
+    return originOf(raw) === originOf(DASHBOARD_ORIGIN) ? raw : DASHBOARD_ORIGIN;
+  }
+
+  // ¿Este dashboard es el backend oficial de esta build? Una URL de preview o
+  // de un deployment viejo de Vercel también tiene <meta name="fixea-dashboard">
+  // pero NO debe convertirse en el backend de la extensión.
+  function isOfficialDashboardOrigin(origin) {
+    return resolveStoredApiBase(origin) === String(origin || "").replace(/\/+$/, "");
   }
 
   // ---- Aislamiento del Dashboard de FIXEA ----
@@ -728,6 +746,13 @@ import ClientToolbar from "../app/components/ClientToolbar";
   function persistEnvironment(env) {
     try {
       if (!hasExtensionContext() || !chrome.storage?.local) return;
+
+      if (!isOfficialDashboardOrigin(location.origin)) {
+        console.warn(
+          `[Fixea] ${location.origin} no es el backend de esta extensión (${DASHBOARD_ORIGIN}); no se sincroniza la sesión ni la URL de la API.`,
+        );
+        return;
+      }
 
       syncProjectKeysFromDashboard(env.projects);
       env = {
