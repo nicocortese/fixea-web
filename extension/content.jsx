@@ -629,8 +629,18 @@ import ClientToolbar from "../app/components/ClientToolbar";
       url: ticket.url || pageKey(),
       pageUrl: location.href,
       screenshotUrl: ticket.screenshotUrl || ticket.screenshot || null,
-      videoUrl: ticket.videoUrl || null,
-      hasVideo: Boolean(ticket.videoUrl),
+      videoUrl:
+        ticket.videoUrl ||
+        ticket.videoData ||
+        ticket.mediaUrl ||
+        ticket.attachment ||
+        null,
+      hasVideo: Boolean(
+        ticket.videoUrl ||
+          ticket.videoData ||
+          ticket.mediaUrl ||
+          ticket.attachment,
+      ),
     };
   }
 
@@ -1185,6 +1195,15 @@ import ClientToolbar from "../app/components/ClientToolbar";
                 persistSyncResult(ticket.id, response, payload);
 
                 if (!response?.ok) {
+                  if (ticket.videoUrl) {
+                    console.error(
+                      "Fixea: falló el envío del video",
+                      ticket.videoUrl.length,
+                      "chars",
+                      response?.status,
+                      response?.error,
+                    );
+                  }
                   const offline = isOfflineResponse(response);
 
                   if (offline) setServerReachable(false);
@@ -3403,7 +3422,9 @@ import ClientToolbar from "../app/components/ClientToolbar";
 
   // ---- Grabación de pantalla ----
   const MAX_RECORDING_SECONDS = 15;
-  const MAX_RECORDING_BYTES = 3 * 1024 * 1024;
+  // 2.5 MB binarios ~= 3.4 MB en base64: deja margen bajo el límite de 4.5 MB
+  // de las funciones de Vercel (body total del POST).
+  const MAX_RECORDING_BYTES = Math.floor(2.5 * 1024 * 1024);
 
   function pickRecorderMimeType() {
     if (typeof MediaRecorder === "undefined") return "";
@@ -3515,7 +3536,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
 
     if (blob.size > MAX_RECORDING_BYTES) {
       showToast(
-        "La grabación superó los 3 MB. Probá con una toma más corta.",
+        "La grabación superó los 2.5 MB. Probá con una toma más corta.",
         "danger",
       );
       return;
@@ -4263,6 +4284,20 @@ import ClientToolbar from "../app/components/ClientToolbar";
         createdAt: new Date().toISOString(),
         synced: false,
       };
+
+      if (ticket.videoUrl) {
+        const isDataUrl = /^data:video\//i.test(ticket.videoUrl);
+        console.info(
+          `Fixea: adjuntando video (${ticket.videoUrl.length} chars, ${
+            isDataUrl ? "data URL" : "formato inesperado"
+          }).`,
+        );
+        if (!isDataUrl) {
+          console.error(
+            "Fixea: el video no es una data URL válida; el servidor lo va a rechazar.",
+          );
+        }
+      }
 
       try {
         if (hasExtensionContext() && chrome.storage?.local) {

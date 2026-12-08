@@ -6,6 +6,7 @@ import {
   findActiveProject,
   readSession,
 } from "@/lib/projectAccess";
+import { isAdminEmail } from "@/lib/admin";
 import { projectMatchesOrigin } from "@/lib/projectMatch";
 import { EXTENSION_CORS_HEADERS, withHeaders } from "@/lib/cors";
 import { TICKETS_COLLECTION } from "@/models/Ticket";
@@ -56,7 +57,18 @@ async function getTicketMedia(request, { params }) {
     const db = client.db(process.env.MONGODB_DB || "fixea");
     const ticket = await db.collection(TICKETS_COLLECTION).findOne(
       buildTicketQuery(id),
-      { projection: { projectId: 1, videoUrl: 1, screenshotUrl: 1 } },
+      {
+        projection: {
+          projectId: 1,
+          videoUrl: 1,
+          videoData: 1,
+          mediaUrl: 1,
+          attachment: 1,
+          screenshotUrl: 1,
+          createdBy: 1,
+          userId: 1,
+        },
+      },
     );
 
     if (!ticket) {
@@ -68,11 +80,30 @@ async function getTicketMedia(request, { params }) {
 
     const session = await readSession(request);
     const projectId = ticket.projectId ? String(ticket.projectId) : "";
+    const sessionId = String(session?.userId || "");
     let allowed = false;
 
+    // Miembro del proyecto (dev/cliente) o administrador: acceso directo.
     if (session && projectId) {
       const access = await authorizeProjectAccess(request, db, projectId);
       allowed = access.ok;
+    }
+
+    if (
+      !allowed &&
+      session &&
+      (String(ticket.createdBy || "") === sessionId ||
+        String(ticket.userId || "") === sessionId)
+    ) {
+      allowed = true;
+    }
+
+    if (
+      !allowed &&
+      session &&
+      (session.role === "admin" || isAdminEmail(session.email))
+    ) {
+      allowed = true;
     }
 
     if (!allowed) {
@@ -90,7 +121,15 @@ async function getTicketMedia(request, { params }) {
       );
     }
 
-    if (!ticket.videoUrl) {
+    // Compatibilidad con tickets viejos que guardaron el video en otro campo.
+    const videoUrl =
+      ticket.videoUrl ||
+      ticket.videoData ||
+      ticket.mediaUrl ||
+      ticket.attachment ||
+      "";
+
+    if (!videoUrl) {
       return NextResponse.json(
         { success: false, error: "El ticket no tiene video" },
         { status: 404 },
@@ -100,7 +139,8 @@ async function getTicketMedia(request, { params }) {
     return NextResponse.json(
       {
         success: true,
-        videoUrl: ticket.videoUrl,
+        hasVideo: true,
+        videoUrl,
         screenshotUrl: ticket.screenshotUrl || null,
       },
       { status: 200 },

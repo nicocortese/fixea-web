@@ -122,7 +122,7 @@ export default function ClientePage() {
 
     const loadActiveTicket = async () => {
       try {
-        const res = await fetch("/api/tickets", { cache: "no-store" });
+        const res = await fetch("/api/tickets?omitVideo=1", { cache: "no-store" });
         const data = await res.json().catch(() => null);
 
         if (!res.ok || !data?.success || !Array.isArray(data.tickets)) {
@@ -330,7 +330,7 @@ export default function ClientePage() {
   useEffect(() => {
     const refreshTickets = async () => {
       try {
-        const res = await fetch("/api/tickets", { cache: "no-store" });
+        const res = await fetch("/api/tickets?omitVideo=1", { cache: "no-store" });
         const data = await res.json().catch(() => null);
 
         if (res.ok && data?.success && Array.isArray(data.tickets)) {
@@ -355,7 +355,7 @@ export default function ClientePage() {
 
   const refreshTicketsFromServer = async () => {
     try {
-      const res = await fetch("/api/tickets", { cache: "no-store" });
+      const res = await fetch("/api/tickets?omitVideo=1", { cache: "no-store" });
       const data = await res.json().catch(() => null);
 
       if (res.ok && data?.success && Array.isArray(data.tickets)) {
