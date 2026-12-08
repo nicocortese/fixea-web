@@ -28,6 +28,7 @@ export default function ReportTicketModal({
   author: initialAuthor = "Cliente",
   submitted = false,
   ticketData = {},
+  videoUrl = null,
   onSend,
   onClose,
 }) {
@@ -77,6 +78,7 @@ export default function ReportTicketModal({
       title: title.trim(),
       author: author.trim() || "Cliente",
       priority,
+      videoUrl: videoUrl || null,
     });
   };
 
@@ -135,6 +137,25 @@ export default function ReportTicketModal({
           placeholder="Cambiá el texto..."
           className="mt-3 w-full resize-none rounded-2xl border border-slate-700/80 bg-[#0B0C10]/80 p-3 text-xs leading-relaxed text-white placeholder:text-slate-500 focus:border-[#00E5FF] focus:outline-none focus:ring-1 focus:ring-[#00E5FF]/40"
         />
+
+        {videoUrl && (
+          <div
+            data-fixea-ui
+            className="mt-3 rounded-2xl border border-[#FF007F]/30 bg-[#0B0C10]/80 p-2.5"
+          >
+            <div className="mb-2 flex items-center gap-2 text-[9px] font-black uppercase tracking-[0.12em] text-[#FF9AC5]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#FF007F] shadow-[0_0_8px_rgba(255,0,127,0.9)]" />
+              Grabación de pantalla
+            </div>
+            <video
+              src={videoUrl}
+              controls
+              playsInline
+              preload="metadata"
+              className="block max-h-[180px] w-full rounded-xl bg-black"
+            />
+          </div>
+        )}
 
         <div className="mt-3 flex flex-col gap-2 rounded-2xl border border-slate-700/80 bg-[#0B0C10]/80 p-3 font-mono text-xs text-[#F1F5F9]">
           <div className="flex items-center gap-2.5 truncate">

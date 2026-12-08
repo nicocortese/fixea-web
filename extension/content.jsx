@@ -405,7 +405,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
   }
 
   const UI_SELECTOR =
-    "#fixea-toolbar-container, #fixea-connect-card, #fixea-modal, #fixea-toast, #fixea-offline-banner, #fixea-status-popover, .fixea-pin-badge, .fixea-sticker";
+    "#fixea-toolbar-container, #fixea-connect-card, #fixea-modal, #fixea-toast, #fixea-offline-banner, #fixea-status-popover, #fixea-recording-indicator, .fixea-pin-badge, .fixea-sticker";
   const SVG_NS = "http://www.w3.org/2000/svg";
 
   const STATUS_STYLES = {
@@ -482,6 +482,15 @@ import ClientToolbar from "../app/components/ClientToolbar";
   let remoteTickets = [];
   let statusPopoverEl = null;
   let statusPopoverAnn = null;
+  let isRecording = false;
+  let screenRecorder = null;
+  let recordingStream = null;
+  let recordingChunks = [];
+  let recordingTimer = null;
+  let recordingTimeout = null;
+  let recordingDiscard = false;
+  let recordingMimeType = "";
+  let recordingIndicatorEl = null;
   const revealedShapeIds = new Set();
   let remoteRefreshInFlight = false;
 
@@ -620,6 +629,8 @@ import ClientToolbar from "../app/components/ClientToolbar";
       url: ticket.url || pageKey(),
       pageUrl: location.href,
       screenshotUrl: ticket.screenshotUrl || ticket.screenshot || null,
+      videoUrl: ticket.videoUrl || null,
+      hasVideo: Boolean(ticket.videoUrl),
     };
   }
 
@@ -1203,7 +1214,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
               }
             };
 
-            if (ticket.screenshotUrl || ticket.screenshot) {
+            if (ticket.screenshotUrl || ticket.screenshot || ticket.videoUrl) {
               send(null);
               return;
             }
@@ -1313,6 +1324,8 @@ import ClientToolbar from "../app/components/ClientToolbar";
           metadata: ticket.metadata || null,
           url: ticket.url,
           author: ticket.author || "Cliente",
+          hasVideo: Boolean(ticket.hasVideo || ticket.videoUrl),
+          videoUrl: ticket.videoUrl || "",
           fromRemote: true,
         };
       });
@@ -1958,7 +1971,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
       "fixea-pin-badge fixea-pin-actionable" +
       (isSticker
         ? " fixea-pin-sticker"
-        : ann.type === "pin"
+        : ann.type === "pin" || ann.type === "video"
           ? ""
           : " fixea-pin-small");
     b.dataset.fixeaId = String(ann.id);
@@ -2090,7 +2103,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
       remoteId: remoteIdOf(ticket) || null,
     };
     if (ann.type === "grid") ann.type = "blur";
-    if (ann.type !== "pin" && !ann.shape) ann.type = "pin";
+    if (ann.type !== "pin" && ann.type !== "video" && !ann.shape) ann.type = "pin";
     return ann;
   }
 
@@ -2309,6 +2322,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
   }
 
   const modeListeners = new Set();
+  const recordingListeners = new Set();
 
   function setMode(next) {
     if (next !== mode) cancelGesture();
@@ -2708,6 +2722,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
     const ToolbarWrapper = () => {
       const [currentTool, setCurrentTool] = React.useState(mode);
       const [currentColor, setCurrentColor] = React.useState(activeColor);
+      const [recordingActive, setRecordingActive] = React.useState(isRecording);
 
       React.useEffect(() => {
         const listener = (next) => setCurrentTool(next);
@@ -2715,11 +2730,21 @@ import ClientToolbar from "../app/components/ClientToolbar";
         return () => modeListeners.delete(listener);
       }, []);
 
+      React.useEffect(() => {
+        const listener = (next) => setRecordingActive(next);
+        recordingListeners.add(listener);
+        return () => recordingListeners.delete(listener);
+      }, []);
+
       const handleToolSelect = React.useCallback((tool) => {
         setMode(tool || null);
       }, []);
 
       const handleUndo = React.useCallback(() => undoLast(), []);
+
+      const handleToggleRecording = React.useCallback(() => {
+        toggleScreenRecording();
+      }, []);
 
       const handleColorSelect = React.useCallback((color) => {
         setCurrentColor(color);
@@ -2738,6 +2763,8 @@ import ClientToolbar from "../app/components/ClientToolbar";
           onColorChange={handleColorSelect}
           onExpandedChange={handleExpandedChange}
           onUndo={handleUndo}
+          onToggleRecording={handleToggleRecording}
+          isRecording={recordingActive}
           manageBodyCursor={false}
         />
       );
@@ -3374,6 +3401,263 @@ import ClientToolbar from "../app/components/ClientToolbar";
     true,
   );
 
+  // ---- Grabación de pantalla ----
+  const MAX_RECORDING_SECONDS = 15;
+  const MAX_RECORDING_BYTES = 3 * 1024 * 1024;
+
+  function pickRecorderMimeType() {
+    if (typeof MediaRecorder === "undefined") return "";
+
+    const candidates = [
+      "video/webm;codecs=vp9",
+      "video/webm;codecs=vp8",
+      "video/webm",
+    ];
+
+    return (
+      candidates.find((type) => MediaRecorder.isTypeSupported?.(type)) || ""
+    );
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function setRecordingFlag(value) {
+    isRecording = Boolean(value);
+    recordingListeners.forEach((listener) => {
+      try {
+        listener(isRecording);
+      } catch (error) {
+        // ignorar listeners roto(s)
+      }
+    });
+  }
+
+  function hideRecordingIndicator() {
+    if (recordingIndicatorEl) {
+      recordingIndicatorEl.remove();
+      recordingIndicatorEl = null;
+    }
+  }
+
+  function showRecordingIndicator() {
+    hideRecordingIndicator();
+
+    const el = document.createElement("div");
+    el.id = "fixea-recording-indicator";
+    el.className = "fixea-recording-indicator";
+    el.innerHTML = `
+      <span class="fixea-recording-dot" aria-hidden="true"></span>
+      <span class="fixea-recording-text">Grabando… 0s / ${MAX_RECORDING_SECONDS}s</span>
+      <button type="button" class="fixea-recording-stop">Detener</button>
+    `;
+
+    el.querySelector(".fixea-recording-stop").addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      stopScreenRecording(false);
+    });
+
+    document.body.appendChild(el);
+    recordingIndicatorEl = el;
+  }
+
+  function updateRecordingIndicator(seconds) {
+    if (!recordingIndicatorEl) return;
+    const text = recordingIndicatorEl.querySelector(".fixea-recording-text");
+    if (text) {
+      text.textContent = `Grabando… ${seconds}s / ${MAX_RECORDING_SECONDS}s`;
+    }
+  }
+
+  function cleanupRecording() {
+    if (recordingTimer) {
+      clearInterval(recordingTimer);
+      recordingTimer = null;
+    }
+    if (recordingTimeout) {
+      clearTimeout(recordingTimeout);
+      recordingTimeout = null;
+    }
+
+    try {
+      recordingStream?.getTracks?.().forEach((track) => track.stop());
+    } catch (error) {
+      // ignorar
+    }
+
+    recordingStream = null;
+    screenRecorder = null;
+    recordingChunks = [];
+    recordingDiscard = false;
+    hideRecordingIndicator();
+    setRecordingFlag(false);
+  }
+
+  async function handleRecordingStop() {
+    const discard = recordingDiscard;
+    const chunks = recordingChunks;
+    const mime = recordingMimeType || "video/webm";
+
+    cleanupRecording();
+
+    if (discard || !chunks.length) return;
+
+    const blob = new Blob(chunks, {
+      type: mime.split(";")[0] || "video/webm",
+    });
+
+    if (blob.size > MAX_RECORDING_BYTES) {
+      showToast(
+        "La grabación superó los 3 MB. Probá con una toma más corta.",
+        "danger",
+      );
+      return;
+    }
+
+    try {
+      const dataUrl = await blobToDataUrl(blob);
+      openVideoTicket(dataUrl);
+    } catch (error) {
+      console.error("Fixea: no se pudo procesar la grabación", error);
+      showToast("No se pudo procesar la grabación.", "danger");
+    }
+  }
+
+  function openVideoTicket(videoUrl) {
+    if (!linkedProjectId) {
+      showToast(
+        "Este sitio no coincide con ningún proyecto de FIXEA. Revisá la URL del proyecto.",
+        "danger",
+      );
+      return;
+    }
+
+    const number = nextTicketNumber();
+    const coords = {
+      x: cl(window.scrollX + window.innerWidth / 2),
+      y: cl(window.scrollY + window.innerHeight / 2),
+    };
+
+    const ann = {
+      id: `video-${Date.now()}`,
+      number,
+      type: "video",
+      color: COLORS[0].value,
+      shape: null,
+      title: "",
+      coords,
+      videoUrl,
+      metadata: {
+        screenResolution: `${window.screen.width}x${window.screen.height}`,
+        browserInfo: String(navigator.userAgent || "").slice(0, 240),
+        url: location.href,
+      },
+    };
+
+    createModalElement(ann, number, { x: coords.x, y: coords.y });
+  }
+
+  async function startScreenRecording() {
+    if (isRecording) return;
+
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getDisplayMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      showToast("Tu navegador no permite grabar la pantalla.", "danger");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+
+      const mimeType = pickRecorderMimeType();
+      const recorder = new MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        videoBitsPerSecond: 600000,
+      });
+
+      recordingStream = stream;
+      screenRecorder = recorder;
+      recordingChunks = [];
+      recordingDiscard = false;
+      recordingMimeType = mimeType || "video/webm";
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          recordingChunks.push(event.data);
+        }
+      };
+      recorder.onstop = () => {
+        handleRecordingStop();
+      };
+
+      stream.getVideoTracks().forEach((track) => {
+        track.addEventListener("ended", () => stopScreenRecording(false), {
+          once: true,
+        });
+      });
+
+      recorder.start(1000);
+      setRecordingFlag(true);
+      showRecordingIndicator();
+
+      let seconds = 0;
+      recordingTimer = setInterval(() => {
+        seconds += 1;
+        updateRecordingIndicator(seconds);
+        if (seconds >= MAX_RECORDING_SECONDS) stopScreenRecording(false);
+      }, 1000);
+
+      recordingTimeout = setTimeout(
+        () => stopScreenRecording(false),
+        MAX_RECORDING_SECONDS * 1000,
+      );
+    } catch (error) {
+      const name = error?.name || "";
+      if (name !== "NotAllowedError" && name !== "AbortError") {
+        console.error("Fixea: no se pudo iniciar la grabación", error);
+        showToast("No se pudo iniciar la grabación de pantalla.", "danger");
+      }
+      cleanupRecording();
+    }
+  }
+
+  function stopScreenRecording(discard = false) {
+    recordingDiscard = Boolean(discard);
+
+    const recorder = screenRecorder;
+    if (recorder && recorder.state !== "inactive") {
+      try {
+        recorder.stop();
+        return;
+      } catch (error) {
+        console.warn("Fixea: no se pudo detener la grabación", error);
+      }
+    }
+
+    cleanupRecording();
+  }
+
+  function toggleScreenRecording() {
+    if (isRecording) {
+      stopScreenRecording(false);
+      return;
+    }
+    startScreenRecording();
+  }
+
   // ---- Modal de ticket ----
   const PRIORITIES = [
     { value: "Alta", color: "#FF003C" },
@@ -3461,6 +3745,16 @@ import ClientToolbar from "../app/components/ClientToolbar";
     const canVerify = status === "EN_PROCESO" && !!remoteIdOf(ann);
     const canReopen = status === "FINALIZADO" && !!remoteIdOf(ann);
 
+    const videoBlock =
+      ann.hasVideo || ann.videoUrl
+        ? `
+        <div class="fixea-status-video" data-fixea-video>
+          <button type="button" class="fixea-status-video-btn" data-action="load-video">
+            Ver grabación
+          </button>
+        </div>`
+        : "";
+
     const reopenForm = `
         <div class="fixea-status-reopen" hidden>
           <label for="fixea-reopen-note">¿Qué sigue fallando?</label>
@@ -3526,8 +3820,56 @@ import ClientToolbar from "../app/components/ClientToolbar";
         <p>${escapeHtml(ann.devNote || "El equipo todavía no dejó una nota técnica.")}</p>
       </div>
 
+      ${videoBlock}
+
       ${footer}
     `;
+  }
+
+  function renderStatusVideo(container, videoUrl) {
+    if (!container) return;
+
+    const video = document.createElement("video");
+    video.className = "fixea-status-video-player";
+    video.src = videoUrl;
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    container.replaceChildren(video);
+  }
+
+  function loadStatusVideo(popover, ann) {
+    const container = popover?.querySelector("[data-fixea-video]");
+    if (!container) return;
+
+    if (ann.videoUrl) {
+      renderStatusVideo(container, ann.videoUrl);
+      return;
+    }
+
+    const remoteId = remoteIdOf(ann);
+    if (!remoteId) {
+      container.textContent = "El ticket todavía no está sincronizado.";
+      return;
+    }
+
+    container.textContent = "Cargando video…";
+
+    const path = `/api/tickets/${encodeURIComponent(remoteId)}/media?pageUrl=${encodeURIComponent(location.href)}`;
+
+    fixeaApiRequest(path)
+      .then((response) => {
+        const videoUrl = response?.data?.videoUrl;
+        if (!response?.ok || !videoUrl) {
+          container.textContent = "No se pudo cargar el video.";
+          return;
+        }
+        ann.videoUrl = videoUrl;
+        renderStatusVideo(container, videoUrl);
+      })
+      .catch(() => {
+        container.textContent = "No se pudo cargar el video.";
+      });
   }
 
   function openStatusPopover(ann, badge) {
@@ -3549,6 +3891,15 @@ import ClientToolbar from "../app/components/ClientToolbar";
         event.stopPropagation();
         closeStatusPopover();
       });
+
+    const videoButton = popover.querySelector('[data-action="load-video"]');
+    if (videoButton) {
+      videoButton.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        loadStatusVideo(popover, ann);
+      });
+    }
 
     popover.querySelectorAll("[data-action]").forEach((button) => {
       button.addEventListener("click", (event) => {
@@ -3670,7 +4021,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
         if (ann.type === "sticker") renderSavedAnnotations();
 
         if (nextStatus === "FINALIZADO") {
-          showToast("Fix aprobado. ¡Gracias por confirmar!", "success");
+          showToast("¡Fix aprobado correctamente!", "success");
         } else {
           showToast(
             note
@@ -3721,6 +4072,18 @@ import ClientToolbar from "../app/components/ClientToolbar";
         </div>
 
         <textarea id="fixea-ticket-text" rows="3" maxlength="500" placeholder="Cambiá el texto..." aria-label="Descripción del reporte"></textarea>
+
+        ${
+          ann.videoUrl
+            ? `<div class="fixea-modal-video">
+                 <div class="fixea-modal-video-head">
+                   <span class="fixea-modal-video-dot"></span>
+                   <span>Grabación de pantalla</span>
+                 </div>
+                 <video src="${escapeHtml(ann.videoUrl)}" controls playsinline preload="metadata"></video>
+               </div>`
+            : ""
+        }
 
         <div class="fixea-modal-footer">
           <div class="fixea-priority-wrap">
@@ -3896,6 +4259,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
         coords: ann.coords,
         metadata: ann.metadata || null,
         url: pageKey(),
+        videoUrl: ann.videoUrl || null,
         createdAt: new Date().toISOString(),
         synced: false,
       };

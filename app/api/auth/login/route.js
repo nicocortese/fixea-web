@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import clientPromise from "@/lib/mongodb";
 import { serverErrorResponse } from "@/lib/apiErrors";
+import { isAdminUser } from "@/lib/admin";
 import {
   SESSION_COOKIE,
   SESSION_COOKIE_OPTIONS,
@@ -85,7 +86,7 @@ export async function POST(request) {
     });
 
     const response = NextResponse.json(
-      { success: true, user: publicUser },
+      { success: true, user: { ...publicUser, isAdmin: isAdminUser(user) } },
       { status: 200 },
     );
 

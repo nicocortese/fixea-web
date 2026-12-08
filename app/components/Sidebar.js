@@ -18,7 +18,9 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  AlertTriangle,
 } from 'lucide-react';
+import { formatRelativeTime } from '@/lib/formatDate';
 
 const NEON_BUTTON =
   'cursor-pointer text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.9)] transition-transform hover:scale-110';
@@ -49,30 +51,77 @@ export default function Sidebar({
   onLogOut,
   loggingOut = false,
   logoutError = '',
+  notifications = [],
+  unreadCount = 0,
+  notificationsOpen = false,
+  setNotificationsOpen,
+  notificationsLoading = false,
+  onMarkAllRead,
+  onSelectNotification,
 }) {
   const pathname = usePathname();
 
+  const badge = unreadCount > 9 ? '9+' : String(unreadCount);
+
+  const bellButton = (
+    <button
+      type="button"
+      data-fixea-bell
+      onClick={() => setNotificationsOpen && setNotificationsOpen(!notificationsOpen)}
+      aria-label={
+        unreadCount > 0
+          ? `Notificaciones (${unreadCount} sin leer)`
+          : 'Notificaciones'
+      }
+      aria-expanded={notificationsOpen}
+      title="Notificaciones"
+      className="relative cursor-pointer text-gray-400 transition-colors hover:text-white"
+    >
+      <Bell size={16} />
+      {unreadCount > 0 && (
+        <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF007F] px-1 text-[9px] font-bold leading-none text-white shadow-[0_0_10px_rgba(255,0,127,0.55)]">
+          {badge}
+        </span>
+      )}
+    </button>
+  );
+
+  const panel = notificationsOpen ? (
+    <NotificationsPanel
+      notifications={notifications}
+      unreadCount={unreadCount}
+      loading={notificationsLoading}
+      onMarkAllRead={onMarkAllRead}
+      onSelectNotification={onSelectNotification}
+    />
+  ) : null;
+
   if (!isOpen) {
     return (
-      <div className="fixed left-4 top-4 z-40 flex items-center gap-3 select-none">
-        <Link href="/" aria-label="Ir al inicio" className="flex items-center">
-          <Logo />
-        </Link>
-        <button
-          type="button"
-          onClick={() => setIsOpen && setIsOpen(true)}
-          aria-label="Abrir barra lateral"
-          title="Abrir barra lateral"
-          className={NEON_BUTTON}
-        >
-          <PanelLeftOpen size={18} aria-hidden="true" />
-        </button>
-      </div>
+      <>
+        <div className="fixed left-4 top-4 z-40 flex items-center gap-3 select-none">
+          <Link href="/" aria-label="Ir al inicio" className="flex items-center">
+            <Logo />
+          </Link>
+          {bellButton}
+          <button
+            type="button"
+            onClick={() => setIsOpen && setIsOpen(true)}
+            aria-label="Abrir barra lateral"
+            title="Abrir barra lateral"
+            className={NEON_BUTTON}
+          >
+            <PanelLeftOpen size={18} aria-hidden="true" />
+          </button>
+        </div>
+        {panel}
+      </>
     );
   }
 
   // EXPANDIDA
   return (
+    <>
     <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 select-none flex-col justify-between overflow-hidden border-r border-[#F1F5F9] bg-[#0F1015] p-3 text-white">
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {/* HEADER */}
@@ -81,13 +130,7 @@ export default function Sidebar({
             <Logo />
           </Link>
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Notificaciones"
-              className="cursor-pointer text-gray-400 transition-colors hover:text-white"
-            >
-              <Bell size={16} />
-            </button>
+            {bellButton}
             <button
               type="button"
               onClick={() => setIsOpen && setIsOpen(false)}
@@ -226,6 +269,99 @@ export default function Sidebar({
         )}
       </div>
     </aside>
+    {panel}
+    </>
+  );
+}
+
+function NotificationsPanel({
+  notifications = [],
+  unreadCount = 0,
+  loading = false,
+  onMarkAllRead,
+  onSelectNotification,
+}) {
+  return (
+    <div
+      data-fixea-notifications
+      className="fixed left-3 top-16 z-[60] w-[320px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl bg-gradient-to-b from-[#00E5FF] via-[#7000FF] to-[#FF007F] p-[1px] shadow-[0_18px_50px_rgba(0,0,0,0.65)]"
+    >
+      <div className="rounded-[15px] bg-[#0F1015]">
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Bell size={14} className="text-[#00E5FF]" />
+            <span className="text-sm font-semibold text-white">Notificaciones</span>
+            {unreadCount > 0 && (
+              <span className="rounded-full bg-[#00E5FF]/15 px-2 py-0.5 text-[10px] font-bold text-[#00E5FF]">
+                {unreadCount}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onMarkAllRead}
+            disabled={unreadCount === 0}
+            className="cursor-pointer text-[10px] font-semibold text-[#00E5FF] transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Marcar leídas
+          </button>
+        </div>
+
+        <div className="max-h-[360px] overflow-y-auto">
+          {loading && notifications.length === 0 && (
+            <p className="px-4 py-6 text-center text-[11px] text-slate-500">
+              Cargando notificaciones…
+            </p>
+          )}
+
+          {!loading && notifications.length === 0 && (
+            <p className="px-4 py-8 text-center text-[11px] text-slate-500">
+              Sin notificaciones por ahora.
+            </p>
+          )}
+
+          {notifications.map((notification) => {
+            const reopened = notification.type === 'ticket_reopened';
+            return (
+              <button
+                key={notification.id}
+                type="button"
+                onClick={() => onSelectNotification && onSelectNotification(notification)}
+                className={`flex w-full items-start gap-3 border-b border-white/[0.04] px-4 py-3 text-left transition-colors hover:bg-white/[0.04] ${
+                  notification.read ? '' : 'bg-[#00E5FF]/[0.04]'
+                }`}
+              >
+                <span
+                  className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${
+                    reopened
+                      ? 'border-[#FF007F]/40 bg-[#FF007F]/10 text-[#FF007F]'
+                      : 'border-[#00E5FF]/40 bg-[#00E5FF]/10 text-[#00E5FF]'
+                  }`}
+                >
+                  {reopened ? <AlertTriangle size={13} /> : <Bell size={13} />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2">
+                    <span className="truncate text-xs font-semibold text-white">
+                      {notification.title}
+                    </span>
+                    {!notification.read && (
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#00E5FF]" />
+                    )}
+                  </span>
+                  <span className="mt-0.5 block line-clamp-2 text-[11px] leading-relaxed text-slate-400">
+                    {notification.message}
+                  </span>
+                  <span className="mt-1 block text-[10px] text-slate-500">
+                    {formatRelativeTime(notification.createdAt)}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
 

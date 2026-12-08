@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Square, Video } from "lucide-react";
 
 // --- SVGs EXACTOS REESCALADOS ---
 
@@ -143,6 +143,8 @@ export default function ClientToolbar({
   onColorChange,
   onExpandedChange,
   onUndo,
+  onToggleRecording,
+  isRecording = false,
   manageBodyCursor = true,
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
@@ -254,6 +256,44 @@ export default function ClientToolbar({
               <StickerIcon isSelected={mode === "sticker"} />
             </ToolBtn>
           </div>
+
+          <ToolBtn
+            title={isRecording ? "Detener grabación" : "Grabar video"}
+            onClick={() => onToggleRecording?.()}
+          >
+            {isRecording ? (
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 32,
+                  height: 32,
+                  borderRadius: "999px",
+                  border: "1px solid rgba(255,0,60,0.6)",
+                  background: "rgba(255,0,60,0.15)",
+                  boxShadow: "0 0 14px rgba(255,0,60,0.45)",
+                }}
+              >
+                <Square
+                  size={12}
+                  aria-hidden="true"
+                  style={{ fill: "#FF003C", color: "#FF003C" }}
+                />
+              </span>
+            ) : (
+              <Video
+                size={24}
+                strokeWidth={2}
+                aria-hidden="true"
+                style={{
+                  color: "#F1F5F9",
+                  opacity: 0.8,
+                  filter: "drop-shadow(0 0 6px rgba(241,245,249,0.35))",
+                }}
+              />
+            )}
+          </ToolBtn>
 
           <div className="w-full h-[0.5px] bg-[#F1F5F9]/50 shrink-0 my-1" />
 

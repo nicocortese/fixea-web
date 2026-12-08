@@ -5,7 +5,9 @@
  * - email: string (obligatorio, recortado, minúsculas, único, máximo 254)
  * - password: string (obligatorio, hash bcrypt)
  * - name: string (obligatorio, recortado, entre 2 y 80 caracteres)
- * - role: "dev" | "client" (por defecto "client")
+ * - role: "dev" | "client" | "admin" (por defecto "client"; "admin" sólo se
+ *   asigna manualmente en la base o vía ADMIN_EMAIL)
+ * - plan: "free" | "pro" (por defecto "free")
  * - createdAt: Date (se asigna al crear)
  */
 
@@ -100,6 +102,7 @@ export function parseRegisterInput(body) {
       password: body.password,
       name,
       role,
+      plan: "free",
       createdAt: new Date(),
     },
   };
@@ -134,6 +137,7 @@ export function toPublicUser(doc) {
     email: doc.email,
     name: doc.name,
     role: doc.role,
+    plan: doc.plan === "pro" ? "pro" : "free",
     createdAt: doc.createdAt,
   };
 }
