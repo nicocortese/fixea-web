@@ -30,7 +30,10 @@ export default function TicketCard({ ticket, onClick, className = "" }) {
   const screenshot =
     ticket?.screenshotUrl || ticket?.screenshot || ticket?.imageUrl || null;
   const projectInitial = (ticket?.project || "F").charAt(0).toUpperCase();
-  const hasVideo = Boolean(ticket?.hasVideo || ticket?.type === "video");
+  // `hasVideo` lo calcula el servidor según la grabación realmente guardada;
+  // `type === "video"` sin grabación (`videoMissing`) no debe prometer un video.
+  const hasVideo = Boolean(ticket?.hasVideo || ticket?.videoUrl);
+  const videoMissing = !hasVideo && ticket?.type === "video";
   const formattedCreatedAt = formatDateTime(ticket?.createdAt);
   const formattedUpdatedAt = formatDateTime(ticket?.updatedAt);
   const hasUpdate =
@@ -71,6 +74,15 @@ export default function TicketCard({ ticket, onClick, className = "" }) {
             </span>
             <span className="rounded-full border border-[#FF007F]/40 bg-[#FF007F]/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-[#FF8FBF]">
               Video
+            </span>
+          </div>
+        ) : videoMissing ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#0B0C10]">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-600 bg-slate-800/60 text-slate-400">
+              <Video size={16} />
+            </span>
+            <span className="rounded-full border border-slate-600 bg-slate-800/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400">
+              Video no recibido
             </span>
           </div>
         ) : (

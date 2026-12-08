@@ -73,7 +73,7 @@ async function getTicketMedia(request, { params }) {
 
     if (!ticket) {
       return NextResponse.json(
-        { success: false, error: "Ticket no encontrado" },
+        { success: false, code: "ticket_not_found", error: "Ticket no encontrado" },
         { status: 404 },
       );
     }
@@ -116,7 +116,7 @@ async function getTicketMedia(request, { params }) {
 
     if (!allowed) {
       return NextResponse.json(
-        { success: false, error: "No tenés acceso a este ticket" },
+        { success: false, code: "forbidden", error: "No tenés acceso a este ticket" },
         { status: 403 },
       );
     }
@@ -131,7 +131,11 @@ async function getTicketMedia(request, { params }) {
 
     if (!videoUrl) {
       return NextResponse.json(
-        { success: false, error: "El ticket no tiene video" },
+        {
+          success: false,
+          code: "no_video",
+          error: "La grabación de este ticket no está guardada en el servidor",
+        },
         { status: 404 },
       );
     }

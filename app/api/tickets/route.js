@@ -27,6 +27,25 @@ function projectIdFilter(ids) {
   return { $in: ids.flatMap(projectIdVariants) };
 }
 
+// Campos donde puede estar la grabación (el actual y alias legacy).
+const VIDEO_FIELDS = ["videoUrl", "videoData", "mediaUrl", "attachment"];
+const VIDEO_FIELDS_PROJECTION = Object.fromEntries(
+  VIDEO_FIELDS.map((field) => [field, 0]),
+);
+const VIDEO_PRESENT_FILTER = {
+  $or: VIDEO_FIELDS.map((field) => ({
+    [field]: { $regex: "^(?:data:video/|https?://)", $options: "i" },
+  })),
+};
+
+function storedVideoOf(ticket) {
+  for (const field of VIDEO_FIELDS) {
+    const value = ticket?.[field];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return "";
+}
+
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -121,29 +140,50 @@ async function getTickets(request) {
       // /api/tickets/[id]/media.
       let projection = null;
       if (compact) {
-        projection = { screenshotUrl: 0, videoUrl: 0, metadata: 0 };
+        projection = { screenshotUrl: 0, metadata: 0, ...VIDEO_FIELDS_PROJECTION };
       } else if (omitVideo) {
-        projection = { videoUrl: 0 };
+        projection = VIDEO_FIELDS_PROJECTION;
       }
 
-      const documents = await db
-        .collection(TICKETS_COLLECTION)
+      const collection = db.collection(TICKETS_COLLECTION);
+      const documents = await collection
         .find(query, projection ? { projection } : {})
         .sort({ createdAt: -1 })
         .toArray();
 
-      // `hasVideo`/`hasScreenshot`/`type` se derivan en el servidor para que la
-      // UI sepa que hay video aunque el base64 no viaje en el listado.
+      // Qué tickets tienen REALMENTE la grabación guardada. No alcanza con
+      // `type: "video"`: hay documentos creados por deployments viejos con
+      // `type: "video"` y sin `videoUrl`, que mostraban VIDEO en la tarjeta y
+      // daban 404 en /media. Se consulta sólo el _id (el regex está anclado
+      // al prefijo, no recorre el base64).
+      const withVideo = projection
+        ? new Set(
+            (
+              await collection
+                .find(
+                  { $and: [query, VIDEO_PRESENT_FILTER] },
+                  { projection: { _id: 1 } },
+                )
+                .toArray()
+            ).map((doc) => String(doc._id)),
+          )
+        : null;
+
       return documents.map((ticket) => {
-        const hasVideo = Boolean(ticket.hasVideo || ticket.videoUrl);
+        const hasVideo = withVideo
+          ? withVideo.has(String(ticket._id))
+          : Boolean(storedVideoOf(ticket));
         const hasScreenshot = Boolean(
           ticket.screenshotUrl || ticket.screenshot || ticket.imageUrl,
         );
+        const type = ticket.type || (hasVideo ? "video" : null);
         return {
           ...ticket,
           hasVideo,
           hasScreenshot,
-          type: ticket.type || (hasVideo ? "video" : null),
+          type,
+          // Ticket de video cuya grabación nunca llegó a la base.
+          videoMissing: type === "video" && !hasVideo,
         };
       });
     })();
