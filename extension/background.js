@@ -999,6 +999,7 @@ chrome.action.onClicked.addListener(async (tab) => {
 const API_PROXY_ROUTES = [
   /^\/api\/projects\/match(?:\?|$)/,
   /^\/api\/tickets(?:\?|$)/,
+  /^\/api\/tickets\/[A-Za-z0-9_-]{1,64}\/media(?:\?|$)/,
   /^\/api\/tickets\/[A-Za-z0-9_-]{1,64}(?:\?|$)/,
 ];
 const API_PROXY_METHODS = ["GET", "POST", "PATCH", "DELETE"];

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ObjectId } from "mongodb";
 import clientPromise from "@/lib/mongodb";
 import { describeServerError } from "@/lib/apiErrors";
+import { isAdminUser } from "@/lib/admin";
 import {
   SESSION_COOKIE,
   SESSION_COOKIE_OPTIONS,
@@ -55,7 +56,13 @@ export async function GET(request) {
       );
     }
 
-    return json({ success: true, user: toPublicUser(user) }, 200);
+    return json(
+      {
+        success: true,
+        user: { ...toPublicUser(user), isAdmin: isAdminUser(user) },
+      },
+      200,
+    );
   } catch (error) {
     console.error("Error en GET /api/auth/me:", error);
 

@@ -6,8 +6,10 @@ import ClientToolbar from "../components/ClientToolbar";
 import FixeaLoader from "../components/FixeaLoader";
 import JoinProjectForm from "../components/JoinProjectForm";
 import InviteCodeResult from "../components/InviteCodeResult";
-import { Mail, Plus } from "lucide-react";
+import ReportTicketModal from "../components/ReportTicketModal";
+import { Mail, Plus, Square } from "lucide-react";
 import { COLORS, cursorForTool } from "@/lib/toolTheme";
+import useScreenRecorder from "@/lib/useScreenRecorder";
 
 const CLIENT_MODAL_LABEL =
   "mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-400";
@@ -97,6 +99,23 @@ export default function ClientePage() {
   const [notice, setNotice] = useState(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [videoTicket, setVideoTicket] = useState(null);
+  const [sendingVideoTicket, setSendingVideoTicket] = useState(false);
+
+  const recorder = useScreenRecorder({
+    onRecorded: (dataUrl) => {
+      const left =
+        typeof window === "undefined"
+          ? 12
+          : Math.max(12, Math.round(window.innerWidth / 2 - 170));
+      const top =
+        typeof window === "undefined"
+          ? 12
+          : Math.max(12, Math.round(window.innerHeight / 2 - 300));
+
+      setVideoTicket({ videoUrl: dataUrl, left, top });
+    },
+  });
 
   useEffect(() => {
     let active = true;
@@ -332,6 +351,108 @@ export default function ClientePage() {
   const showNotice = (type, text) => {
     setNotice({ type, text });
     setTimeout(() => setNotice(null), 3500);
+  };
+
+  const refreshTicketsFromServer = async () => {
+    try {
+      const res = await fetch("/api/tickets", { cache: "no-store" });
+      const data = await res.json().catch(() => null);
+
+      if (res.ok && data?.success && Array.isArray(data.tickets)) {
+        setTickets(data.tickets);
+      }
+    } catch (error) {
+      console.error("No se pudieron refrescar los tickets:", error);
+    }
+  };
+
+  const bumpTicketsRevision = () => {
+    if (typeof window === "undefined") return;
+
+    try {
+      const nextRev =
+        (Number(localStorage.getItem("fixea_tickets_rev")) || 0) + 1;
+      localStorage.setItem("fixea_tickets_rev", String(nextRev));
+    } catch {}
+  };
+
+  const handleSendVideoTicket = async ({ title, author, priority, videoUrl }) => {
+    if (!videoTicket || sendingVideoTicket) return;
+
+    if (!projectId) {
+      showNotice("error", "Vinculá un proyecto antes de enviar una grabación.");
+      return;
+    }
+
+    setSendingVideoTicket(true);
+
+    try {
+      const pageUrl =
+        typeof window !== "undefined"
+          ? window.location.href
+          : projectTargetUrl || "";
+      const reportUrl = projectTargetUrl || pageUrl;
+      const browserInfo =
+        typeof navigator !== "undefined" ? navigator.userAgent : "";
+      const screenSize =
+        typeof window !== "undefined"
+          ? `${window.innerWidth}x${window.innerHeight}`
+          : "";
+
+      const payload = {
+        title,
+        author,
+        priority,
+        status: "PENDIENTE",
+        projectId,
+        projectName,
+        type: "video",
+        coords: {
+          x:
+            typeof window !== "undefined"
+              ? Math.round(window.innerWidth / 2)
+              : 0,
+          y:
+            typeof window !== "undefined"
+              ? Math.round(window.innerHeight / 2)
+              : 0,
+        },
+        videoUrl,
+        url: reportUrl,
+        pageUrl,
+        role: "client",
+        createdBy: session?.id ?? null,
+        metadata: {
+          screenResolution: screenSize,
+          browserInfo,
+          url: reportUrl,
+          formattedDate: new Date().toLocaleString("es-AR"),
+        },
+      };
+
+      const res = await fetch("/api/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `La API respondió ${res.status}`);
+      }
+
+      setVideoTicket(null);
+      showNotice("success", "Grabación enviada al programador.");
+      await refreshTicketsFromServer();
+      bumpTicketsRevision();
+    } catch (error) {
+      showNotice(
+        "danger",
+        error?.message || "No se pudo enviar la grabación.",
+      );
+    } finally {
+      setSendingVideoTicket(false);
+    }
   };
 
   const openProjectModal = (tab = "create") => {
@@ -688,6 +809,37 @@ export default function ClientePage() {
         </div>
       )}
 
+      {recorder.isRecording && (
+        <div
+          data-fixea-ui
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed top-20 left-1/2 z-[120] -translate-x-1/2 flex items-center gap-3 rounded-full border border-[#FF003C]/60 bg-[#0B0C10]/95 px-4 py-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.55),0_0_24px_rgba(255,0,60,0.3)] backdrop-blur-sm"
+        >
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#FF003C] shadow-[0_0_12px_#FF003C]" />
+          <span className="text-[11px] font-bold text-white">
+            Grabando {recorder.elapsed}s / {recorder.maxSeconds}s
+          </span>
+          <button
+            type="button"
+            onClick={() => recorder.stop(false)}
+            className="flex items-center gap-1.5 rounded-full border border-[#FF003C]/50 bg-[#FF003C]/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#FFB3C5] transition-colors hover:bg-[#FF003C]/25 hover:text-white"
+          >
+            <Square className="h-2.5 w-2.5 fill-current" />
+            Detener
+          </button>
+        </div>
+      )}
+
+      {recorder.error && !recorder.isRecording && (
+        <div
+          data-fixea-ui
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed top-20 left-1/2 z-[120] -translate-x-1/2 rounded-full border border-[#FF003C] bg-[#0B0C10] px-4 py-2 text-[11px] font-semibold text-[#FF003C] shadow-[0_0_20px_rgba(0,0,0,0.6)]"
+        >
+          {recorder.error}
+        </div>
+      )}
+
       <button
         data-fixea-ui
         onPointerDown={(e) => e.stopPropagation()}
@@ -1041,6 +1193,30 @@ export default function ClientePage() {
         </div>
       )}
 
+      {videoTicket && (
+        <ReportTicketModal
+          left={videoTicket.left}
+          top={videoTicket.top}
+          reportType="REPORTAR CON VIDEO"
+          videoUrl={videoTicket.videoUrl}
+          submitted={sendingVideoTicket}
+          ticketData={{
+            url:
+              projectTargetUrl ||
+              (typeof window !== "undefined" ? window.location.href : ""),
+            screenSize:
+              typeof window !== "undefined"
+                ? `${window.innerWidth}x${window.innerHeight}`
+                : "",
+            browserInfo:
+              typeof navigator !== "undefined" ? navigator.userAgent : "",
+            formattedDate: new Date().toLocaleString("es-AR"),
+          }}
+          onSend={handleSendVideoTicket}
+          onClose={() => setVideoTicket(null)}
+        />
+      )}
+
       <ClientToolbar
         activeTool={activeTool}
         setActiveTool={setActiveTool}
@@ -1053,6 +1229,8 @@ export default function ClientePage() {
         projectName={projectName}
         createdBy={session?.id ?? null}
         onExpandedChange={setToolbarExpanded}
+        onToggleRecording={() => recorder.toggle()}
+        isRecording={recorder.isRecording}
       />
     </div>
   );

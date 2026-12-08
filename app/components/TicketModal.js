@@ -231,6 +231,7 @@ export default function TicketModal({
 
   const screenshot =
     ticket?.screenshotUrl || ticket?.screenshot || ticket?.imageUrl || null;
+  const videoUrl = ticket?.videoUrl || null;
   const projectInitial = (ticket?.project || "F").charAt(0).toUpperCase();
   const codeSnippet =
     ticket?.metadata?.selector || ticket?.selector || ticket?.code || null;
@@ -304,6 +305,24 @@ export default function TicketModal({
             </span>
           )}
         </button>
+
+        {videoUrl && (
+          <div className="border-b border-slate-800 bg-[#0B0C10] p-2.5">
+            <div className="mb-1.5 flex items-center gap-2 px-1">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF007F] shadow-[0_0_8px_rgba(255,0,127,0.8)]" />
+              <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#FF8FBF]">
+                Grabación de pantalla
+              </span>
+            </div>
+            <video
+              src={videoUrl}
+              controls
+              playsInline
+              preload="metadata"
+              className="max-h-56 w-full rounded-xl bg-black"
+            />
+          </div>
+        )}
 
         <div className="p-3 space-y-1.5">
           <h2 className="text-sm font-bold text-white mb-1">

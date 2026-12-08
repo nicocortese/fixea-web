@@ -10,6 +10,8 @@ import {
 } from "@/lib/projectAccess";
 import { EXTENSION_CORS_HEADERS, withHeaders } from "@/lib/cors";
 import { projectMatchesOrigin } from "@/lib/projectMatch";
+import { notifyTicketStatusChanged } from "@/lib/notify";
+import { resolveAppUrl } from "@/lib/appUrl";
 
 async function canDeleteFromSite(request, db, id) {
   const raw = new URL(request.url).searchParams.get("pageUrl") || "";
@@ -190,6 +192,7 @@ async function patchTicket(request, { params }) {
     }
 
     const updates = {};
+    let previousStatus = null;
 
     if (hasStatus) {
       const status =
@@ -236,6 +239,9 @@ async function patchTicket(request, { params }) {
     const client = await clientPromise;
     const db = client.db(process.env.MONGODB_DB || "fixea");
     const tickets = db.collection("tickets");
+    const session = await verifySession(
+      request.cookies.get(SESSION_COOKIE)?.value,
+    );
 
     const denied = await authorizeTicketAccess(request, db, id, body);
 
@@ -263,6 +269,7 @@ async function patchTicket(request, { params }) {
       }
 
       const currentStatus = existing.status || "PENDIENTE";
+      previousStatus = currentStatus;
       const allowed = STATUS_TRANSITIONS[currentStatus] || [];
 
       if (updates.status !== currentStatus && !allowed.includes(updates.status)) {
@@ -276,10 +283,6 @@ async function patchTicket(request, { params }) {
       }
 
       if (updates.status === "FINALIZADO") {
-        const session = await verifySession(
-          request.cookies.get(SESSION_COOKIE)?.value,
-        );
-
         updates.verifiedAt = new Date();
         updates.verifiedBy = session?.userId ?? null;
         updates.verifiedByName = null;
@@ -359,6 +362,30 @@ async function patchTicket(request, { params }) {
         { success: false, error: "Ticket no encontrado" },
         { status: 404 },
       );
+    }
+
+    if (hasStatus && previousStatus && updatedTicket.status !== previousStatus) {
+      try {
+        await notifyTicketStatusChanged(db, {
+          ticket: updatedTicket,
+          previousStatus,
+          nextStatus: updatedTicket.status,
+          actorSession: session,
+          actorRole: session?.role || "client",
+          actorName:
+            (typeof body?.verifiedByName === "string" &&
+              body.verifiedByName) ||
+            (typeof body?.author === "string" && body.author) ||
+            "",
+          clientNote: updates.clientNote || "",
+          appUrl: resolveAppUrl(request),
+        });
+      } catch (notifyError) {
+        console.error(
+          "Fixea: no se pudo notificar el cambio de estado",
+          notifyError?.message || notifyError,
+        );
+      }
     }
 
     return NextResponse.json(

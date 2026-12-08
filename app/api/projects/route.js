@@ -8,6 +8,7 @@ import {
   toObjectId,
 } from "@/lib/projectAccess";
 import { USERS_COLLECTION } from "@/models/User";
+import { isAdminUser } from "@/lib/admin";
 import { INVITES_COLLECTION } from "@/models/ProjectInvite";
 import {
   PROJECTS_COLLECTION,
@@ -186,7 +187,11 @@ export async function POST(request) {
 
     if (!session) return unauthorized();
 
-    if (session.role !== "dev" && session.role !== "client") {
+    if (
+      session.role !== "dev" &&
+      session.role !== "client" &&
+      session.role !== "admin"
+    ) {
       return NextResponse.json(
         { success: false, error: "No tenés permiso para crear proyectos" },
         { status: 403 },
@@ -227,6 +232,34 @@ export async function POST(request) {
     }
 
     await ensureProjectIndexes(db);
+
+    const owner = await db
+      .collection(USERS_COLLECTION)
+      .findOne(
+        { _id: ownerId },
+        { projection: { email: 1, role: 1, plan: 1 } },
+      );
+
+    if (!owner) return unauthorized();
+
+    if (!isAdminUser(owner) && owner.plan !== "pro") {
+      const ownedProjects = await projects.countDocuments({
+        ownerId,
+        status: { $ne: "archived" },
+      });
+
+      if (ownedProjects >= 1) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: "plan_limit",
+            error:
+              "Tu plan Free permite 1 proyecto activo. Pasá a Pro para crear proyectos ilimitados.",
+          },
+          { status: 403 },
+        );
+      }
+    }
 
     const duplicate = await projects.findOne(
       { ownerId, name: parsed.value.name },

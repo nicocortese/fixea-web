@@ -10,6 +10,8 @@ import { projectMatchesOrigin } from "@/lib/projectMatch";
 import { ObjectId } from "mongodb";
 import { EXTENSION_CORS_HEADERS, withHeaders } from "@/lib/cors";
 import { TICKETS_COLLECTION, parseTicketMetadata } from "@/models/Ticket";
+import { notifyTicketCreated } from "@/lib/notify";
+import { resolveAppUrl } from "@/lib/appUrl";
 
 const CORS_HEADERS = EXTENSION_CORS_HEADERS;
 
@@ -114,7 +116,7 @@ async function getTickets(request) {
       .collection(TICKETS_COLLECTION)
       .find(
         query,
-        compact ? { projection: { screenshotUrl: 0, metadata: 0 } } : {},
+        compact ? { projection: { screenshotUrl: 0, videoUrl: 0, metadata: 0 } } : {},
       )
       .sort({ createdAt: -1 })
       .toArray();
@@ -133,13 +135,31 @@ async function getTickets(request) {
 }
 
 const MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024;
+// El video viaja como data URL base64: 3 MB binarios ~= 4 MB de string.
+const MAX_VIDEO_BYTES = Math.floor(4.15 * 1024 * 1024);
+const MAX_MEDIA_BYTES = Math.floor(4.2 * 1024 * 1024);
 
 const SCREENSHOT_DATA_URL =
   /^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i;
 const SCREENSHOT_REMOTE_URL = /^https?:\/\/[^\s]+$/i;
+const VIDEO_DATA_URL = /^data:video\/(?:webm|mp4);base64,[a-z0-9+/=\s]+$/i;
+const VIDEO_REMOTE_URL = /^https?:\/\/[^\s]+$/i;
+
+const byteLength = (value) => Buffer.byteLength(String(value || ""), "utf8");
 
 function normalizeScreenshot(body) {
   const raw = body?.screenshotUrl || body?.screenshot || body?.imageUrl || null;
+
+  if (typeof raw !== "string") return null;
+
+  const value = raw.trim();
+  if (!value) return null;
+
+  return value;
+}
+
+function normalizeVideo(body) {
+  const raw = body?.videoUrl || body?.video || null;
 
   if (typeof raw !== "string") return null;
 
@@ -188,8 +208,10 @@ async function createTicket(request) {
     const body = await request.json();
 
     const title = typeof body?.title === "string" ? body.title.trim() : "";
+    const videoUrl = normalizeVideo(body);
+    const coordsValid = hasValidCoords(body?.coords);
 
-    if (!title || !hasValidCoords(body?.coords)) {
+    if (!title || (!coordsValid && !videoUrl)) {
       return NextResponse.json(
         {
           success: false,
@@ -215,11 +237,51 @@ async function createTicket(request) {
       );
     }
 
-    if (screenshotUrl && screenshotUrl.length > MAX_SCREENSHOT_BYTES) {
+    if (screenshotUrl && byteLength(screenshotUrl) > MAX_SCREENSHOT_BYTES) {
       return NextResponse.json(
         {
           success: false,
           error: "El screenshot supera el tamaño máximo permitido (4 MB)",
+        },
+        { status: 413, headers: CORS_HEADERS },
+      );
+    }
+
+    if (
+      videoUrl &&
+      !VIDEO_DATA_URL.test(videoUrl) &&
+      !VIDEO_REMOTE_URL.test(videoUrl)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "El video debe ser una grabación data URL (webm/mp4) o una URL http(s)",
+        },
+        { status: 400, headers: CORS_HEADERS },
+      );
+    }
+
+    if (videoUrl && byteLength(videoUrl) > MAX_VIDEO_BYTES) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "La grabación supera el tamaño máximo permitido. Probá con una toma más corta.",
+        },
+        { status: 413, headers: CORS_HEADERS },
+      );
+    }
+
+    if (
+      byteLength(screenshotUrl || "") + byteLength(videoUrl || "") >
+      MAX_MEDIA_BYTES
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "La captura y el video juntos superan el límite de 4.2 MB. Enviá uno de los dos.",
         },
         { status: 413, headers: CORS_HEADERS },
       );
@@ -257,7 +319,6 @@ async function createTicket(request) {
     const newTicketData = {
       id: body.id || Date.now(),
       number: body.number ?? null,
-      type: body.type || null,
       color: body.color || null,
       shape: body.shape || null,
       project: access.project
@@ -277,7 +338,8 @@ async function createTicket(request) {
         typeof body.author === "string" && body.author.trim()
           ? body.author.trim()
           : "Cliente",
-      coords: body.coords,
+      type: body.type || (videoUrl ? "video" : null),
+      coords: coordsValid ? body.coords : null,
       metadata: parseTicketMetadata(body.metadata),
       role: resolveTicketRole(session, body),
       createdBy,
@@ -288,12 +350,24 @@ async function createTicket(request) {
           ? body.pageUrl.trim().slice(0, 2048)
           : body.url || null,
       screenshotUrl,
+      videoUrl,
+      hasVideo: Boolean(videoUrl),
       createdAt: new Date(),
     };
 
     const result = await db
       .collection(TICKETS_COLLECTION)
       .insertOne(newTicketData);
+
+    await notifyTicketCreated(
+      db,
+      { ...newTicketData, _id: result.insertedId },
+      {
+        actorId: createdBy,
+        actorName: newTicketData.author,
+        appUrl: resolveAppUrl(request),
+      },
+    );
 
     return NextResponse.json(
       {

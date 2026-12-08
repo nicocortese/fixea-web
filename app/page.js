@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, X, CheckCircle2, Mail } from "lucide-react";
+import Link from "next/link";
+import { Plus, X, CheckCircle2, Mail, ShieldCheck } from "lucide-react";
 import useIsMounted from "../lib/useIsMounted";
 import Sidebar from "./components/Sidebar";
 import TicketCard from "./components/TicketCard";
@@ -377,6 +378,7 @@ export default function Dashboard() {
   const [priorityFilter, setPriorityFilter] = useState("TODAS");
   const [profileOpen, setProfileOpen] = useState(false);
   const profileMenuRef = useRef(null);
+  const deepLinkHandledRef = useRef(false);
 
   const [projects, setProjects] = useState([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
@@ -423,6 +425,11 @@ export default function Dashboard() {
   const [sessionReload, setSessionReload] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
 
   const mounted = useIsMounted();
 
@@ -487,6 +494,82 @@ export default function Dashboard() {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [profileOpen]);
+
+  useEffect(() => {
+    if (!notificationsOpen) return undefined;
+
+    const handlePointerDown = (event) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        (target.closest("[data-fixea-notifications]") ||
+          target.closest("[data-fixea-bell]"))
+      ) {
+        return;
+      }
+      setNotificationsOpen(false);
+    };
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setNotificationsOpen(false);
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [notificationsOpen]);
+
+  useEffect(() => {
+    if (!session) return undefined;
+
+    let active = true;
+    let inFlight = false;
+
+    const loadNotifications = async () => {
+      if (inFlight) return;
+      inFlight = true;
+
+      try {
+        const { res, data } = await fetchJsonWithTimeout("/api/notifications", {
+          cache: "no-store",
+        });
+
+        if (!active || !res.ok || !data?.success) return;
+
+        setNotifications(
+          Array.isArray(data.notifications) ? data.notifications : [],
+        );
+        setUnreadCount(Number(data.unreadCount) || 0);
+      } catch (error) {
+        if (error?.name !== "AbortError") {
+          console.error("Error al cargar notificaciones:", error);
+        }
+      } finally {
+        inFlight = false;
+        if (active) setNotificationsLoading(false);
+      }
+    };
+
+    loadNotifications();
+
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") loadNotifications();
+    }, 10000);
+
+    const onFocus = () => loadNotifications();
+
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      active = false;
+      clearInterval(poll);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [session]);
 
   useEffect(() => {
     if (!createOpen) return;
@@ -597,6 +680,42 @@ useEffect(() => {
       clearInterval(poll);
     };
   }, [session, ticketsReload]);
+
+  useEffect(() => {
+    if (deepLinkHandledRef.current || !session || tickets.length === 0) return;
+
+    let ticketId = "";
+    try {
+      ticketId = new URLSearchParams(window.location.search).get("ticket") || "";
+    } catch {
+      ticketId = "";
+    }
+    if (!ticketId) return;
+
+    const found = tickets.find(
+      (ticket) =>
+        String(ticket._id ?? "") === ticketId ||
+        String(ticket.id ?? "") === ticketId,
+    );
+
+    if (!found) return;
+
+    deepLinkHandledRef.current = true;
+
+    queueMicrotask(() => {
+      setSelectedTicket(found);
+      setIsModalOpen(true);
+    });
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("ticket");
+      const query = params.toString();
+      router.replace(query ? `/?${query}` : "/", { scroll: false });
+    } catch {
+      // Ignorar errores de history.
+    }
+  }, [tickets, session, router]);
 
   const unassignedTickets = useMemo(() => {
     return tickets.filter(
@@ -725,6 +844,98 @@ useEffect(() => {
         ? { ...prev, ...updatedTicket, id: prev.id }
         : prev,
     );
+  };
+
+  const markNotificationsRead = async (ids, all = false) => {
+    const targetIds = (Array.isArray(ids) ? ids : []).map(String);
+    if (!all && targetIds.length === 0) return;
+
+    const targetSet = new Set(targetIds);
+    const newlyRead = notifications.filter(
+      (notification) =>
+        !notification.read &&
+        (all || targetSet.has(String(notification.id))),
+    ).length;
+
+    setNotifications((prev) =>
+      prev.map((notification) =>
+        all || targetSet.has(String(notification.id))
+          ? { ...notification, read: true }
+          : notification,
+      ),
+    );
+    setUnreadCount((prev) => Math.max(0, prev - newlyRead));
+
+    try {
+      await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(all ? { all: true } : { ids: targetIds }),
+      });
+    } catch (error) {
+      console.error("No se pudieron marcar las notificaciones:", error);
+    }
+  };
+
+  const handleSelectNotification = async (notification) => {
+    if (!notification) return;
+
+    setNotificationsOpen(false);
+
+    if (!notification.read) {
+      markNotificationsRead([notification.id]);
+    }
+
+    if (notification.projectId) {
+      setActiveProjectId(notification.projectId);
+    }
+
+    const matches = (ticket) => {
+      const remoteId = String(notification.ticketId || "");
+      const localId =
+        notification.ticketLocalId != null
+          ? String(notification.ticketLocalId)
+          : "";
+
+      return (
+        (remoteId &&
+          (String(ticket._id ?? "") === remoteId ||
+            String(ticket.id ?? "") === remoteId)) ||
+        (localId && String(ticket.id ?? "") === localId)
+      );
+    };
+
+    let target = tickets.find(matches);
+
+    if (!target && notification.projectId) {
+      try {
+        const { res, data } = await fetchJsonWithTimeout(
+          `/api/tickets?projectId=${encodeURIComponent(notification.projectId)}`,
+          { cache: "no-store" },
+        );
+
+        if (res.ok && data?.success && Array.isArray(data.tickets)) {
+          const list = data.tickets.map((ticket) => ({
+            ...ticket,
+            id: ticket.id ?? ticket._id?.toString?.() ?? ticket._id,
+          }));
+
+          setTickets((prev) => {
+            const byId = new Map(
+              prev.map((ticket) => [String(ticket.id), ticket]),
+            );
+            list.forEach((ticket) => byId.set(String(ticket.id), ticket));
+            return [...byId.values()];
+          });
+
+          target = list.find(matches);
+        }
+      } catch (error) {
+        console.error("No se pudo abrir el ticket notificado:", error);
+      }
+    }
+
+    if (target) openTicket(target);
   };
 
   const openCreateProject = () => {
@@ -988,6 +1199,13 @@ useEffect(() => {
         onLogOut={handleLogOut}
         loggingOut={loggingOut}
         logoutError={logoutError}
+        notifications={notifications}
+        unreadCount={unreadCount}
+        notificationsOpen={notificationsOpen}
+        setNotificationsOpen={setNotificationsOpen}
+        notificationsLoading={notificationsLoading}
+        onMarkAllRead={() => markNotificationsRead([], true)}
+        onSelectNotification={handleSelectNotification}
       />
 
       <main
@@ -1050,6 +1268,17 @@ useEffect(() => {
               <span className="rounded-xl border border-[#2A2C38] bg-[#161822] px-3 py-2 text-sm font-bold text-slate-500">
                 Sin proyectos
               </span>
+            )}
+
+            {session?.isAdmin && (
+              <Link
+                href="/admin"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#7000FF]/50 bg-[#7000FF]/10 px-3 py-1.5 text-xs font-bold text-[#C4B5FD] transition-colors hover:border-[#7000FF] hover:text-white"
+                title="Abrir panel de administración"
+              >
+                <ShieldCheck size={13} aria-hidden="true" />
+                Admin
+              </Link>
             )}
           </div>
 
