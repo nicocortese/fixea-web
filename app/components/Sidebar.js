@@ -254,7 +254,22 @@ export default function Sidebar({
           >
             <FixeaBolt className="h-4 w-4" gradientId="fixea-bolt-sidebar" />
             <span>
-              Plan Gratuito o <span className="font-medium italic text-[#F4F4F6]">FIXEA PRO</span>
+              {user?.plan === "pro" ? (
+                <>
+                  Plan{" "}
+                  <span className="font-medium italic text-[#F4F4F6]">
+                    FIXEA PRO
+                  </span>{" "}
+                  activo
+                </>
+              ) : (
+                <>
+                  Plan Gratuito o{" "}
+                  <span className="font-medium italic text-[#F4F4F6]">
+                    FIXEA PRO
+                  </span>
+                </>
+              )}
             </span>
           </Link>
         </div>

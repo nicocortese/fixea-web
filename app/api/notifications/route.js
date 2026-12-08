@@ -11,6 +11,21 @@ export const dynamic = "force-dynamic";
 
 const MAX_LIST = 40;
 
+function normalizeEmail(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+// Las notificaciones se buscan por `userId` y también por `userEmail`
+// normalizado: si en algún momento se guardó el userId como string o la
+// cuenta se resolvió por email, la campana igual encuentra sus avisos.
+function identityFilter(userId, email) {
+  const conditions = [];
+  if (userId) conditions.push({ userId });
+  if (email) conditions.push({ userEmail: email });
+  if (!conditions.length) return null;
+  return conditions.length === 1 ? conditions[0] : { $or: conditions };
+}
+
 function json(body, status) {
   return NextResponse.json(body, {
     status,
@@ -22,8 +37,10 @@ async function listNotifications(request) {
   try {
     const session = await readSession(request);
     const userId = toObjectId(session?.userId);
+    const email = normalizeEmail(session?.email);
 
-    if (!userId) {
+    const identity = identityFilter(userId, email);
+    if (!identity) {
       return json({ success: false, error: "Sesión no válida" }, 401);
     }
 
@@ -35,11 +52,11 @@ async function listNotifications(request) {
 
     const [notifications, unreadCount] = await Promise.all([
       collection
-        .find({ userId })
+        .find(identity)
         .sort({ createdAt: -1 })
         .limit(MAX_LIST)
         .toArray(),
-      collection.countDocuments({ userId, read: { $ne: true } }),
+      collection.countDocuments({ ...identity, read: { $ne: true } }),
     ]);
 
     return json(
@@ -63,8 +80,10 @@ async function updateNotifications(request) {
   try {
     const session = await readSession(request);
     const userId = toObjectId(session?.userId);
+    const email = normalizeEmail(session?.email);
 
-    if (!userId) {
+    const identity = identityFilter(userId, email);
+    if (!identity) {
       return json({ success: false, error: "Sesión no válida" }, 401);
     }
 
@@ -80,7 +99,7 @@ async function updateNotifications(request) {
     let filter;
 
     if (body.all === true) {
-      filter = { userId, read: { $ne: true } };
+      filter = { ...identity, read: { $ne: true } };
     } else {
       const ids = Array.isArray(body.ids)
         ? body.ids
@@ -96,7 +115,7 @@ async function updateNotifications(request) {
         );
       }
 
-      filter = { userId, _id: { $in: ids } };
+      filter = { ...identity, _id: { $in: ids } };
     }
 
     const result = await collection.updateMany(filter, {
@@ -104,7 +123,7 @@ async function updateNotifications(request) {
     });
 
     const unreadCount = await collection.countDocuments({
-      userId,
+      ...identity,
       read: { $ne: true },
     });
 

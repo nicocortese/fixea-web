@@ -186,7 +186,13 @@ function normalizeScreenshot(body) {
 }
 
 function normalizeVideo(body) {
-  const raw = body?.videoUrl || body?.video || null;
+  const raw =
+    body?.videoUrl ||
+    body?.videoData ||
+    body?.mediaUrl ||
+    body?.attachment ||
+    body?.video ||
+    null;
 
   if (typeof raw !== "string") return null;
 
@@ -314,6 +320,12 @@ async function createTicket(request) {
       );
     }
 
+    if (videoUrl) {
+      console.log(
+        `Fixea: ticket con video (${byteLength(videoUrl)} bytes)${screenshotUrl ? " + captura" : ""}.`,
+      );
+    }
+
     const client = await clientPromise;
     const db = client.db(process.env.MONGODB_DB || "fixea");
 
@@ -379,6 +391,8 @@ async function createTicket(request) {
       screenshotUrl,
       videoUrl,
       hasVideo: Boolean(videoUrl),
+      hasScreenshot: Boolean(screenshotUrl),
+      mediaType: videoUrl ? "video" : null,
       createdAt: new Date(),
     };
 
@@ -390,17 +404,19 @@ async function createTicket(request) {
       db,
       { ...newTicketData, _id: result.insertedId },
       {
-        actorId: createdBy,
         actorName: newTicketData.author,
         appUrl: resolveAppUrl(request),
       },
     );
 
+    // No devolvemos el base64 en la respuesta para no acercarnos al límite de
+    // 4.5 MB de Vercel: el video se obtiene aparte por /api/tickets/[id]/media.
+    const responseTicket = { ...newTicketData, _id: result.insertedId };
+    delete responseTicket.videoUrl;
+    delete responseTicket.screenshotUrl;
+
     return NextResponse.json(
-      {
-        success: true,
-        ticket: { ...newTicketData, _id: result.insertedId },
-      },
+      { success: true, ticket: responseTicket },
       { status: 201, headers: CORS_HEADERS },
     );
   } catch (error) {

@@ -37,6 +37,9 @@ export async function ensureNotificationIndexes(db) {
     await db
       .collection(NOTIFICATIONS_COLLECTION)
       .createIndex({ userId: 1, read: 1 });
+    await db
+      .collection(NOTIFICATIONS_COLLECTION)
+      .createIndex({ userEmail: 1, read: 1 });
     notificationIndexesReady = true;
   } catch (error) {
     console.warn(
