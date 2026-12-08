@@ -19,6 +19,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   AlertTriangle,
+  ShieldCheck,
 } from 'lucide-react';
 import { formatRelativeTime } from '@/lib/formatDate';
 
@@ -63,6 +64,10 @@ export default function Sidebar({
 
   const badge = unreadCount > 9 ? '9+' : String(unreadCount);
 
+  // El backend ya compara ADMIN_EMAIL (trim + lower) en /api/auth/me y expone
+  // `isAdmin`. Aceptamos también role admin por compatibilidad.
+  const isAdmin = Boolean(user?.isAdmin || user?.role === 'admin');
+
   const bellButton = (
     <button
       type="button"
@@ -104,6 +109,16 @@ export default function Sidebar({
             <Logo />
           </Link>
           {bellButton}
+          {isAdmin && (
+            <Link
+              href="/admin"
+              aria-label="Abrir panel de administración"
+              title="Panel Admin"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#7000FF]/50 bg-[#7000FF]/15 text-[#C4B5FD] transition-colors hover:border-[#7000FF] hover:text-white"
+            >
+              <ShieldCheck size={15} aria-hidden="true" />
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => setIsOpen && setIsOpen(true)}
@@ -212,6 +227,21 @@ export default function Sidebar({
             <Contrast size={16} />
             <span>Cambiar tema: {theme === 'light' ? 'Oscuro' : 'Claro'}</span>
           </button>
+        )}
+        {isAdmin && (
+          <Link
+            href="/admin"
+            aria-label="Abrir panel de administración"
+            title="Panel Admin"
+            className={`flex items-center gap-2.5 rounded-lg border px-2 py-1.5 text-sm font-semibold transition-all ${
+              pathname === '/admin'
+                ? 'border-[#7000FF] bg-[#7000FF]/20 text-white'
+                : 'border-[#7000FF]/40 bg-[#7000FF]/10 text-[#C4B5FD] hover:border-[#7000FF] hover:text-white'
+            }`}
+          >
+            <ShieldCheck size={16} aria-hidden="true" />
+            <span>Panel Admin</span>
+          </Link>
         )}
         <NavEntry href="/soporte" active={pathname === '/soporte'} icon={<Headphones size={16} />} label="Soporte" />
 

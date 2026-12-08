@@ -112,14 +112,41 @@ async function getTickets(request) {
       query.projectId = projectIdFilter([query.projectId]);
     }
 
-    const tickets = await db
-      .collection(TICKETS_COLLECTION)
-      .find(
-        query,
-        compact ? { projection: { screenshotUrl: 0, videoUrl: 0, metadata: 0 } } : {},
-      )
-      .sort({ createdAt: -1 })
-      .toArray();
+    const tickets = await (async () => {
+      const omitVideo = params.get("omitVideo") === "1";
+
+      // `compact`/`omitVideo` sacan el base64 del video (y la captura en compact)
+      // desde la propia consulta a Mongo, para no transferir megabytes en cada
+      // listado (el board hace polling). El video se pide aparte por
+      // /api/tickets/[id]/media.
+      let projection = null;
+      if (compact) {
+        projection = { screenshotUrl: 0, videoUrl: 0, metadata: 0 };
+      } else if (omitVideo) {
+        projection = { videoUrl: 0 };
+      }
+
+      const documents = await db
+        .collection(TICKETS_COLLECTION)
+        .find(query, projection ? { projection } : {})
+        .sort({ createdAt: -1 })
+        .toArray();
+
+      // `hasVideo`/`hasScreenshot`/`type` se derivan en el servidor para que la
+      // UI sepa que hay video aunque el base64 no viaje en el listado.
+      return documents.map((ticket) => {
+        const hasVideo = Boolean(ticket.hasVideo || ticket.videoUrl);
+        const hasScreenshot = Boolean(
+          ticket.screenshotUrl || ticket.screenshot || ticket.imageUrl,
+        );
+        return {
+          ...ticket,
+          hasVideo,
+          hasScreenshot,
+          type: ticket.type || (hasVideo ? "video" : null),
+        };
+      });
+    })();
 
     return NextResponse.json(
       { success: true, tickets },

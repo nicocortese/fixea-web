@@ -621,7 +621,7 @@ useEffect(() => {
       if (firstLoad) setLoading(true);
 
       try {
-        const { res, data } = await fetchJsonWithTimeout("/api/tickets", {
+        const { res, data } = await fetchJsonWithTimeout("/api/tickets?omitVideo=1", {
           cache: "no-store",
         });
 
