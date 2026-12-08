@@ -94,6 +94,26 @@ export default function TicketModal({
   const [resolutionHistory, setResolutionHistory] = useState([]);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [copiedSelector, setCopiedSelector] = useState(false);
+  const [mediaVideoUrl, setMediaVideoUrl] = useState(null);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [mediaError, setMediaError] = useState(null);
+
+  const ticketRemoteId = ticket?._id
+    ? String(ticket._id)
+    : ticket?.id
+      ? String(ticket.id)
+      : "";
+  const hasVideo = Boolean(
+    ticket?.hasVideo ||
+      ticket?.videoUrl ||
+      ticket?.type === "video" ||
+      ticket?.mediaType === "video",
+  );
+  // Si el listado ya trae el video (vista cliente) no hace falta pedirlo.
+  const directVideoUrl =
+    ticket?.videoUrl ||
+    (ticket?.mediaType === "video" ? ticket?.mediaUrl : null) ||
+    null;
 
   if (isOpen && ticket?.id && loadedTicketId !== ticket.id) {
     setLoadedTicketId(ticket.id);
@@ -101,6 +121,9 @@ export default function TicketModal({
     setNoteError(null);
     setLightboxOpen(false);
     setCopiedSelector(false);
+    setMediaVideoUrl(null);
+    setMediaError(null);
+    setMediaLoading(Boolean(hasVideo && !directVideoUrl && ticketRemoteId));
     setResolutionHistory(
       ticket.devNote
         ? [{ author: "Programador", text: ticket.devNote, time: null }]
@@ -141,6 +164,42 @@ export default function TicketModal({
     const timer = setTimeout(() => setCopiedSelector(false), 1600);
     return () => clearTimeout(timer);
   }, [copiedSelector]);
+
+  // Carga el video del ticket por la API de media: el listado del tablero no
+  // trae el base64 (sólo `hasVideo`), así que lo pedimos al abrir el modal.
+  // Sin setState síncrono: el estado se resuelve en los callbacks del fetch.
+  useEffect(() => {
+    if (!isOpen || directVideoUrl || !hasVideo || !ticketRemoteId) {
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    fetch(`/api/tickets/${encodeURIComponent(ticketRemoteId)}/media`, {
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || "No se pudo cargar el video.");
+        }
+        setMediaVideoUrl(data.videoUrl || null);
+        setMediaError(null);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setMediaError(error?.message || "No se pudo cargar el video.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setMediaLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, directVideoUrl, hasVideo, ticketRemoteId]);
 
   if (!isOpen) return null;
 
@@ -231,7 +290,7 @@ export default function TicketModal({
 
   const screenshot =
     ticket?.screenshotUrl || ticket?.screenshot || ticket?.imageUrl || null;
-  const videoUrl = ticket?.videoUrl || null;
+  const videoUrl = directVideoUrl || mediaVideoUrl || null;
   const projectInitial = (ticket?.project || "F").charAt(0).toUpperCase();
   const codeSnippet =
     ticket?.metadata?.selector || ticket?.selector || ticket?.code || null;
@@ -306,7 +365,7 @@ export default function TicketModal({
           )}
         </button>
 
-        {videoUrl && (
+        {hasVideo && (
           <div className="border-b border-slate-800 bg-[#0B0C10] p-2.5">
             <div className="mb-1.5 flex items-center gap-2 px-1">
               <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF007F] shadow-[0_0_8px_rgba(255,0,127,0.8)]" />
@@ -314,13 +373,23 @@ export default function TicketModal({
                 Grabación de pantalla
               </span>
             </div>
-            <video
-              src={videoUrl}
-              controls
-              playsInline
-              preload="metadata"
-              className="max-h-56 w-full rounded-xl bg-black"
-            />
+            {mediaLoading ? (
+              <div className="flex h-40 w-full items-center justify-center rounded-xl bg-black">
+                <FixeaLoader size={22} label="Cargando video…" />
+              </div>
+            ) : videoUrl ? (
+              <video
+                src={videoUrl}
+                controls
+                playsInline
+                preload="metadata"
+                className="max-h-56 w-full rounded-xl bg-black"
+              />
+            ) : (
+              <p className="rounded-xl border border-[#FF007F]/30 bg-[#FF007F]/10 px-3 py-3 text-center text-[11px] font-semibold text-[#FF8FBF]">
+                {mediaError || "Este ticket no tiene un video disponible."}
+              </p>
+            )}
           </div>
         )}
 

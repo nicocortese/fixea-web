@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Clock } from "lucide-react";
+import { ChevronDown, Clock, Video } from "lucide-react";
 import { formatDateTime } from "@/lib/formatDate";
 import IdeaGlowIcon, { quoteComment } from "./IdeaGlowIcon";
 
@@ -30,6 +30,7 @@ export default function TicketCard({ ticket, onClick, className = "" }) {
   const screenshot =
     ticket?.screenshotUrl || ticket?.screenshot || ticket?.imageUrl || null;
   const projectInitial = (ticket?.project || "F").charAt(0).toUpperCase();
+  const hasVideo = Boolean(ticket?.hasVideo || ticket?.type === "video");
   const formattedCreatedAt = formatDateTime(ticket?.createdAt);
   const formattedUpdatedAt = formatDateTime(ticket?.updatedAt);
   const hasUpdate =
@@ -63,12 +64,28 @@ export default function TicketCard({ ticket, onClick, className = "" }) {
             className="h-full w-full object-cover object-top"
             loading="lazy"
           />
+        ) : hasVideo ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[radial-gradient(circle_at_50%_35%,rgba(0,229,255,0.16),#0B0C10)]">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[#FF007F]/50 bg-[#FF007F]/15 text-[#FF8FBF]">
+              <Video size={16} />
+            </span>
+            <span className="rounded-full border border-[#FF007F]/40 bg-[#FF007F]/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-[#FF8FBF]">
+              Video
+            </span>
+          </div>
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-[linear-gradient(135deg,#1F2029,#0B0C10)]">
             <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[#00E5FF]/30 bg-[#00E5FF]/10 text-sm font-black text-[#00E5FF]">
               {projectInitial}
             </span>
           </div>
+        )}
+
+        {hasVideo && screenshot && (
+          <span className="absolute right-2 top-2 flex items-center gap-1 rounded-full border border-[#FF007F]/50 bg-[#0B0C10]/85 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-[#FF8FBF] shadow-[0_4px_14px_rgba(0,0,0,0.5)]">
+            <Video size={10} />
+            Video
+          </span>
         )}
       </div>
 

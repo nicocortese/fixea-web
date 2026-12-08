@@ -7,7 +7,7 @@ import FixeaLoader from "../components/FixeaLoader";
 import JoinProjectForm from "../components/JoinProjectForm";
 import InviteCodeResult from "../components/InviteCodeResult";
 import ReportTicketModal from "../components/ReportTicketModal";
-import { Mail, Plus, Square } from "lucide-react";
+import { Mail, Plus, Square, ShieldCheck } from "lucide-react";
 import { COLORS, cursorForTool } from "@/lib/toolTheme";
 import useScreenRecorder from "@/lib/useScreenRecorder";
 
@@ -838,6 +838,19 @@ export default function ClientePage() {
         >
           {recorder.error}
         </div>
+      )}
+
+      {session?.isAdmin && (
+        <button
+          data-fixea-ui
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => router.push("/admin")}
+          title="Abrir panel de administración"
+          className="fixed top-4 right-24 z-50 flex items-center gap-1.5 rounded-full border border-[#7000FF]/50 bg-[#7000FF]/15 px-3.5 py-1.5 text-xs font-bold text-[#C4B5FD] shadow-[0_0_15px_rgba(0,0,0,0.5)] backdrop-blur-sm transition-all hover:border-[#7000FF] hover:text-white"
+        >
+          <ShieldCheck size={13} aria-hidden="true" />
+          Panel Admin
+        </button>
       )}
 
       <button
