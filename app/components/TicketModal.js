@@ -297,7 +297,6 @@ export default function TicketModal({
   const screenshot =
     ticket?.screenshotUrl || ticket?.screenshot || ticket?.imageUrl || null;
   const videoUrl = directVideoUrl || mediaVideoUrl || null;
-  const projectInitial = (ticket?.project || "F").charAt(0).toUpperCase();
   const codeSnippet =
     ticket?.metadata?.selector || ticket?.selector || ticket?.code || null;
   const screenResolution =
@@ -330,49 +329,49 @@ export default function TicketModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain bg-[#1F2029] rounded-3xl neon-border-gradient shadow-2xl relative my-auto"
+        className="w-full max-w-xl max-h-[90vh] overflow-y-auto overscroll-contain bg-[#1F2029] rounded-3xl neon-border-gradient shadow-2xl relative my-auto"
       >
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-3 right-3 z-20 p-2 rounded-full bg-slate-900 text-white hover:bg-slate-800"
+          aria-label="Cerrar"
+          className="absolute top-3 right-3 z-10 rounded-full bg-slate-900/90 p-1.5 text-white hover:bg-slate-800"
         >
-          <X className="w-4 h-4 cursor-pointer" />
+          <X className="h-4 w-4 cursor-pointer" />
         </button>
 
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            if (screenshot) setLightboxOpen(true);
-          }}
-          disabled={!screenshot}
-          aria-label={screenshot ? "Ampliar captura" : "Sin captura"}
-          className="group relative block w-full h-24 bg-slate-950 border-b border-slate-800 overflow-hidden text-left disabled:cursor-default cursor-zoom-in"
-        >
-          {screenshot ? (
-            <>
+        {screenshot && !hasVideo && (
+          <div className="border-b border-slate-800 bg-[#0B0C10] px-4 pb-3 pt-3">
+            <div className="mb-2 flex min-h-7 items-center gap-2 pr-10">
+              <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#7FE9FF]">
+                Captura de pantalla
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setLightboxOpen(true);
+              }}
+              aria-label="Ampliar captura"
+              className="group relative block w-full cursor-zoom-in overflow-hidden rounded-xl bg-black"
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={screenshot}
                 alt="Captura técnica"
-                className="h-full w-full object-cover object-top transition-transform duration-200 group-hover:scale-[1.02]"
+                className="mx-auto max-h-[200px] w-full object-contain transition-transform duration-200 group-hover:scale-[1.02]"
               />
               <span className="pointer-events-none absolute bottom-2 right-2 flex items-center gap-1.5 rounded-lg border border-[#2A2C38] bg-[#0B0C10]/85 px-2 py-1 text-[10px] font-semibold text-[#E5E7EB] opacity-0 shadow-[0_8px_20px_rgba(0,0,0,0.5)] backdrop-blur transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
                 <ZoomIn className="h-3 w-3 text-[#00E5FF]" />
                 Ampliar captura
               </span>
-            </>
-          ) : (
-            <span className="flex h-full w-full items-center justify-center bg-[linear-gradient(135deg,#1F2029,#0B0C10)]">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[#00E5FF]/30 bg-[#00E5FF]/10 text-base font-black text-[#00E5FF]">
-                {projectInitial}
-              </span>
-            </span>
-          )}
-        </button>
+            </button>
+          </div>
+        )}
 
         {videoMissing && (
-          <div className="border-b border-slate-800 bg-[#0B0C10] p-2.5">
+          <div className="border-b border-slate-800 bg-[#0B0C10] px-4 pb-3 pt-12">
             <p className="rounded-xl border border-slate-700 bg-slate-800/40 px-3 py-3 text-center text-[11px] font-semibold text-slate-300">
               Este ticket se creó como video, pero la grabación nunca llegó al
               servidor (se envió a una versión vieja de FIXEA). Pedile al
@@ -382,15 +381,28 @@ export default function TicketModal({
         )}
 
         {hasVideo && (
-          <div className="border-b border-slate-800 bg-[#0B0C10] p-2.5">
-            <div className="mb-1.5 flex items-center gap-2 px-1">
+          <div className="border-b border-slate-800 bg-[#0B0C10] px-4 pb-3 pt-3">
+            <div className="mb-2 flex min-h-7 items-center gap-2 pr-10">
               <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF007F] shadow-[0_0_8px_rgba(255,0,127,0.8)]" />
               <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#FF8FBF]">
                 Grabación de pantalla
               </span>
+              {screenshot && (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setLightboxOpen(true);
+                  }}
+                  className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-[#7FE9FF] hover:underline"
+                >
+                  <ZoomIn className="h-3 w-3" />
+                  Ver captura
+                </button>
+              )}
             </div>
             {mediaLoading ? (
-              <div className="flex h-40 w-full items-center justify-center rounded-xl bg-black">
+              <div className="flex h-[210px] w-full items-center justify-center rounded-xl bg-black">
                 <FixeaLoader size={22} label="Cargando video…" />
               </div>
             ) : videoUrl ? (
@@ -399,7 +411,7 @@ export default function TicketModal({
                 controls
                 playsInline
                 preload="metadata"
-                className="max-h-[320px] w-full rounded-xl bg-black object-contain"
+                className="max-h-[210px] w-full rounded-xl bg-black object-contain"
               />
             ) : (
               <p className="rounded-xl border border-[#FF007F]/30 bg-[#FF007F]/10 px-3 py-3 text-center text-[11px] font-semibold text-[#FF8FBF]">
@@ -409,14 +421,18 @@ export default function TicketModal({
           </div>
         )}
 
-        <div className="p-3 space-y-1.5">
-          <h2 className="text-sm font-bold text-white mb-1">
+        <div className="space-y-2.5 p-4">
+          <h2
+            className={`text-sm font-bold text-white ${
+              hasVideo || videoMissing || screenshot ? "" : "pr-10"
+            }`}
+          >
             <span className="font-normal text-slate-300">Proyecto:</span>{" "}
             <span className="font-extrabold text-white text-base">
               {ticket?.project || "Sin proyecto"}
             </span>
           </h2>
-          <div className="grid grid-cols-2 gap-2.5 mb-1.5">
+          <div className="grid grid-cols-2 gap-2.5">
             <div className="space-y-1.5">
               <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-[#1F2029] p-2.5">
                 <span className="flex shrink-0 items-center justify-center rounded-lg border border-[#FFD600]/25 bg-[#FFD600]/10 p-1.5 shadow-[0_0_14px_rgba(255,214,0,0.18)]">
@@ -508,7 +524,7 @@ export default function TicketModal({
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#2A2C38] bg-[#161822] p-2.5 space-y-2 text-xs">
+            <div className="min-w-0 rounded-xl border border-[#2A2C38] bg-[#161822] p-2.5 space-y-1.5 text-xs">
               {pageUrl && (
                 <div className="space-y-1">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">
@@ -521,18 +537,18 @@ export default function TicketModal({
                       rel="noopener noreferrer"
                       onClick={(event) => event.stopPropagation()}
                       title={pageUrl}
-                      className="flex items-start gap-1.5 break-all font-mono text-[11px] leading-snug text-[#7FE9FF] hover:underline"
+                      className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] leading-snug text-[#7FE9FF] hover:underline"
                     >
-                      <Link2 className="mt-0.5 h-3 w-3 shrink-0 text-slate-500" />
-                      <span className="min-w-0">{pageUrl}</span>
+                      <Link2 className="h-3 w-3 shrink-0 text-slate-500" />
+                      <span className="min-w-0 truncate">{pageUrl}</span>
                     </a>
                   ) : (
                     <p
                       title={pageUrl}
-                      className="flex items-start gap-1.5 break-all font-mono text-[11px] leading-snug text-slate-300"
+                      className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] leading-snug text-slate-300"
                     >
-                      <Link2 className="mt-0.5 h-3 w-3 shrink-0 text-slate-500" />
-                      <span className="min-w-0">{pageUrl}</span>
+                      <Link2 className="h-3 w-3 shrink-0 text-slate-500" />
+                      <span className="min-w-0 truncate">{pageUrl}</span>
                     </p>
                   )}
                 </div>
@@ -544,7 +560,10 @@ export default function TicketModal({
                     Elemento (Selector)
                   </p>
                   <div className="flex items-start gap-1.5 rounded-lg border border-[#252734] bg-[#0E0F14] px-2.5 py-1.5">
-                    <code className="min-w-0 flex-1 break-all font-mono text-[10.5px] leading-snug text-[#E5E7EB]">
+                    <code
+                      title={codeSnippet}
+                      className="line-clamp-2 min-w-0 flex-1 break-all font-mono text-[10.5px] leading-snug text-[#E5E7EB]"
+                    >
                       {codeSnippet}
                     </code>
                     <button
@@ -584,7 +603,7 @@ export default function TicketModal({
               )}
 
               {(formattedCreatedAt || formattedUpdatedAt) && (
-                <div className="space-y-1.5 border-t border-[#252734] pt-2.5 text-[10.5px] text-slate-400">
+                <div className="space-y-1 border-t border-[#252734] pt-1.5 text-[10.5px] text-slate-400">
                   {formattedCreatedAt && (
                     <div className="flex items-center justify-between gap-3">
                       <span className="flex items-center gap-1.5 text-slate-500">
@@ -611,7 +630,7 @@ export default function TicketModal({
               )}
 
               {ticket?.path && (
-                <div className="flex items-center gap-1.5 border-t border-[#252734] pt-2.5 text-[10.5px] text-slate-400">
+                <div className="flex items-center gap-1.5 border-t border-[#252734] pt-1.5 text-[10.5px] text-slate-400">
                   <Folder className="h-3 w-3 shrink-0 text-slate-500" />
                   <span className="truncate font-mono">{ticket.path}</span>
                 </div>
@@ -619,7 +638,7 @@ export default function TicketModal({
             </div>
           </div>
 
-          <div className="pt-2 border-t border-slate-800 space-y-1.5">
+          <div className="space-y-2 border-t border-slate-800 pt-2.5">
             <div className="text-[12px] font-bold text-[#F1F5F9] flex items-center justify-between">
               <span className="text-[#00E5FF]">Solución aplicada</span>
               <span className="text-slate-500 text-[10px]">Cambios</span>
