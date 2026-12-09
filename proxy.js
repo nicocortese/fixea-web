@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { HOME_BY_ROLE, SESSION_COOKIE, verifySession } from "@/lib/auth";
+import { applyCors, preflightResponse } from "@/lib/cors";
 
 function redirectToLogin(request, pathname, search) {
   const loginUrl = new URL("/login", request.url);
@@ -9,6 +10,15 @@ function redirectToLogin(request, pathname, search) {
 
 export async function proxy(request) {
   const { pathname, search } = request.nextUrl;
+
+  // API: CORS para la extensión en TODAS las rutas /api/*. El preflight se
+  // contesta acá con 200 (nunca redirige ni pasa por el chequeo de sesión);
+  // cada route handler sigue validando la sesión por su cuenta.
+  if (pathname === "/api" || pathname.startsWith("/api/")) {
+    if (request.method === "OPTIONS") return preflightResponse(request);
+    return applyCors(NextResponse.next(), request);
+  }
+
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const session = await verifySession(token);
 
@@ -37,6 +47,7 @@ export async function proxy(request) {
 
 export const config = {
   matcher: [
+    "/api/:path*",
     "/",
     "/login",
     "/cliente",
