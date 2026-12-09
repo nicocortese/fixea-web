@@ -608,8 +608,12 @@ import ClientToolbar from "../app/components/ClientToolbar";
       normalizeObjectId(matchedId) ||
       normalizeObjectId(settings?.fixea_project_id);
 
+    const ticketId = ticket.id || Date.now();
     return {
-      id: ticket.id || Date.now(),
+      id: ticketId,
+      // Clave de idempotencia del POST: el server no duplica un ticket (ni su
+      // mail) aunque reciba el mismo envío dos veces.
+      clientTicketId: String(ticketId),
       number: ticket.number,
       type: ticket.type,
       color: ticket.color,
@@ -1116,15 +1120,50 @@ import ClientToolbar from "../app/components/ClientToolbar";
     if (changed) setTickets(next);
   }
 
+  // Tickets con un syncTicket() en curso. Evita que retryPendingTickets() (al
+  // montar la barra, reconectar o reintentar el match) reenvíe un ticket que
+  // todavía se está enviando: eso creaba un segundo ticket y un segundo mail.
+  const syncingTicketIds = new Set();
+  const SYNC_LOCK_MAX_MS = 120000;
+
+  function isTicketAlreadySynced(ticketId) {
+    return getTickets().some(
+      (stored) => String(stored.id) === ticketId && stored.synced === true,
+    );
+  }
+
   function syncTicket(ticket, options = {}) {
     if (!ticket) return;
+
+    const syncKey = String(ticket.id ?? "");
+    if (syncKey && (syncingTicketIds.has(syncKey) || isTicketAlreadySynced(syncKey))) {
+      return;
+    }
+    if (syncKey) syncingTicketIds.add(syncKey);
+
+    const userOnDone = options.onDone;
+    let finished = false;
+    // Red de seguridad: si algún camino no llegara a cerrar, el id no queda
+    // bloqueado para siempre (el server igual deduplica por clientTicketId).
+    const releaseTimer = syncKey
+      ? setTimeout(() => syncingTicketIds.delete(syncKey), SYNC_LOCK_MAX_MS)
+      : null;
+    // Toda salida de syncTicket pasa por acá: libera el id una sola vez.
+    options = {
+      ...options,
+      onDone: (ok, response) => {
+        if (finished) return;
+        finished = true;
+        if (releaseTimer) clearTimeout(releaseTimer);
+        if (syncKey) syncingTicketIds.delete(syncKey);
+        if (typeof userOnDone === "function") userOnDone(ok, response);
+      },
+    };
 
     try {
       if (!hasExtensionContext()) {
         warnContextInvalidated();
-        if (typeof options.onDone === "function") {
-          options.onDone(false, { error: "contexto_invalidado" });
-        }
+        options.onDone(false, { error: "contexto_invalidado" });
         return;
       }
 
@@ -1165,9 +1204,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
                   );
                 }
 
-                if (typeof onDone === "function") {
-                  onDone(false, { error: "sin_proyecto" });
-                }
+                onDone(false, { error: "sin_proyecto" });
               };
 
               fixeaApiRequest(
@@ -1232,9 +1269,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
                   }
                 }
 
-                if (typeof onDone === "function") {
-                  onDone(!!response?.ok, response);
-                }
+                onDone(!!response?.ok, response);
               });
               }
             };
@@ -1250,22 +1285,23 @@ import ClientToolbar from "../app/components/ClientToolbar";
             });
           } catch (error) {
             warnContextInvalidated(error);
-            if (typeof onDone === "function") onDone(false, { error: "excepcion" });
+            onDone(false, { error: "excepcion" });
           }
         },
       );
     } catch (error) {
       warnContextInvalidated(error);
-      if (typeof options.onDone === "function") {
-        options.onDone(false, { error: "excepcion" });
-      }
+      options.onDone(false, { error: "excepcion" });
     }
   }
 
   function retryPendingTickets() {
     if (isDashboardPage()) return;
     getTickets()
-      .filter((ticket) => ticket.synced !== true)
+      .filter(
+        (ticket) =>
+          ticket.synced !== true && !syncingTicketIds.has(String(ticket.id)),
+      )
       .forEach((ticket) => syncTicket(ticket, { silent: true }));
   }
 
