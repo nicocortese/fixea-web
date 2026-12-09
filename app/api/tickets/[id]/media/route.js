@@ -8,7 +8,7 @@ import {
 } from "@/lib/projectAccess";
 import { isAdminEmail } from "@/lib/admin";
 import { projectMatchesOrigin } from "@/lib/projectMatch";
-import { EXTENSION_CORS_HEADERS, withHeaders } from "@/lib/cors";
+import { EXTENSION_CORS_HEADERS, withHeaders, preflightResponse } from "@/lib/cors";
 import { TICKETS_COLLECTION } from "@/models/Ticket";
 
 function buildTicketQuery(rawId) {
@@ -158,8 +158,8 @@ async function getTicketMedia(request, { params }) {
   }
 }
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: EXTENSION_CORS_HEADERS });
+export async function OPTIONS(request) {
+  return preflightResponse(request);
 }
 
 export const GET = withHeaders(getTicketMedia, EXTENSION_CORS_HEADERS);

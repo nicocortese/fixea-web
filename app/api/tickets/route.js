@@ -8,7 +8,7 @@ import {
 } from "@/lib/projectAccess";
 import { projectMatchesOrigin } from "@/lib/projectMatch";
 import { ObjectId } from "mongodb";
-import { EXTENSION_CORS_HEADERS, withHeaders } from "@/lib/cors";
+import { EXTENSION_CORS_HEADERS, withHeaders, preflightResponse } from "@/lib/cors";
 import { TICKETS_COLLECTION, parseTicketMetadata } from "@/models/Ticket";
 import { notifyTicketCreated } from "@/lib/notify";
 import { resolveAppUrl } from "@/lib/appUrl";
@@ -46,8 +46,8 @@ function storedVideoOf(ticket) {
   return "";
 }
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+export async function OPTIONS(request) {
+  return preflightResponse(request);
 }
 
 function resolveTicketRole(session, body) {
