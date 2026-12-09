@@ -3,7 +3,7 @@ import clientPromise from "@/lib/mongodb";
 import { PROJECTS_COLLECTION } from "@/models/Project";
 import { USERS_COLLECTION } from "@/models/User";
 import { toObjectId } from "@/lib/projectAccess";
-import { EXTENSION_CORS_HEADERS, withHeaders } from "@/lib/cors";
+import { EXTENSION_CORS_HEADERS, withHeaders, preflightResponse } from "@/lib/cors";
 import {
   escapeRegExp,
   hostSuffixes,
@@ -16,8 +16,8 @@ export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: EXTENSION_CORS_HEADERS });
+export async function OPTIONS(request) {
+  return preflightResponse(request);
 }
 
 async function matchProject(request) {
