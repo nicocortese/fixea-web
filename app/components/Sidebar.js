@@ -348,7 +348,7 @@ function NotificationsPanel({
             disabled={unreadCount === 0}
             className="cursor-pointer text-[10px] font-semibold text-[#00E5FF] transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Marcar leídas
+            Marcar como leídas
           </button>
         </div>
 

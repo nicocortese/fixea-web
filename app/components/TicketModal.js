@@ -297,6 +297,10 @@ export default function TicketModal({
   const screenshot =
     ticket?.screenshotUrl || ticket?.screenshot || ticket?.imageUrl || null;
   const videoUrl = directVideoUrl || mediaVideoUrl || null;
+  // Bloque multimedia superior: el video tiene prioridad; la captura de un
+  // ticket con video queda accesible con "Ver captura".
+  const mediaKind =
+    hasVideo || videoMissing ? "video" : screenshot ? "screenshot" : null;
   const codeSnippet =
     ticket?.metadata?.selector || ticket?.selector || ticket?.code || null;
   const screenResolution =
@@ -325,69 +329,44 @@ export default function TicketModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0B0C10]/80 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-[#0B0C10]/80 p-3 backdrop-blur-sm"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl max-h-[90vh] overflow-y-auto overscroll-contain bg-[#1F2029] rounded-3xl neon-border-gradient shadow-2xl relative my-auto"
+        className="relative w-full max-w-xl overflow-hidden rounded-2xl bg-[#1F2029] shadow-2xl neon-border-gradient"
       >
         <button
           type="button"
           onClick={onClose}
           aria-label="Cerrar"
-          className="absolute top-3 right-3 z-10 rounded-full bg-slate-900/90 p-1.5 text-white hover:bg-slate-800"
+          className="absolute right-3 top-3 z-10 rounded-full border border-white/10 bg-slate-900 p-1.5 text-white shadow-[0_4px_12px_rgba(0,0,0,0.5)] hover:bg-slate-800"
         >
           <X className="h-4 w-4 cursor-pointer" />
         </button>
 
-        {screenshot && !hasVideo && (
-          <div className="border-b border-slate-800 bg-[#0B0C10] px-4 pb-3 pt-3">
-            <div className="mb-2 flex min-h-7 items-center gap-2 pr-10">
-              <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#7FE9FF]">
-                Captura de pantalla
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                setLightboxOpen(true);
-              }}
-              aria-label="Ampliar captura"
-              className="group relative block w-full cursor-zoom-in overflow-hidden rounded-xl bg-black"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={screenshot}
-                alt="Captura técnica"
-                className="mx-auto max-h-[200px] w-full object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+        {mediaKind && (
+          // Mismo bloque para video y captura: cabecera con título y X, y un
+          // contenedor multimedia de alto fijo (160px) para que el modal mida
+          // lo mismo en ambos casos y entre sin scroll.
+          <div className="border-b border-slate-800 bg-[#0B0C10] px-3.5 pb-3 pt-3">
+            <div className="mb-1.5 flex min-h-7 items-center gap-2 pr-10">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  mediaKind === "video"
+                    ? "animate-pulse bg-[#FF007F] shadow-[0_0_8px_rgba(255,0,127,0.8)]"
+                    : "bg-[#00E5FF] shadow-[0_0_8px_rgba(0,229,255,0.8)]"
+                }`}
               />
-              <span className="pointer-events-none absolute bottom-2 right-2 flex items-center gap-1.5 rounded-lg border border-[#2A2C38] bg-[#0B0C10]/85 px-2 py-1 text-[10px] font-semibold text-[#E5E7EB] opacity-0 shadow-[0_8px_20px_rgba(0,0,0,0.5)] backdrop-blur transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
-                <ZoomIn className="h-3 w-3 text-[#00E5FF]" />
-                Ampliar captura
+              <span
+                className={`text-[10px] font-bold uppercase tracking-[0.12em] ${
+                  mediaKind === "video" ? "text-[#FF8FBF]" : "text-[#7FE9FF]"
+                }`}
+              >
+                {mediaKind === "video"
+                  ? "Grabación de pantalla"
+                  : "Captura de pantalla"}
               </span>
-            </button>
-          </div>
-        )}
-
-        {videoMissing && (
-          <div className="border-b border-slate-800 bg-[#0B0C10] px-4 pb-3 pt-12">
-            <p className="rounded-xl border border-slate-700 bg-slate-800/40 px-3 py-3 text-center text-[11px] font-semibold text-slate-300">
-              Este ticket se creó como video, pero la grabación nunca llegó al
-              servidor (se envió a una versión vieja de FIXEA). Pedile al
-              cliente que actualice la extensión y lo vuelva a grabar.
-            </p>
-          </div>
-        )}
-
-        {hasVideo && (
-          <div className="border-b border-slate-800 bg-[#0B0C10] px-4 pb-3 pt-3">
-            <div className="mb-2 flex min-h-7 items-center gap-2 pr-10">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF007F] shadow-[0_0_8px_rgba(255,0,127,0.8)]" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#FF8FBF]">
-                Grabación de pantalla
-              </span>
-              {screenshot && (
+              {mediaKind === "video" && screenshot && (
                 <button
                   type="button"
                   onClick={(event) => {
@@ -401,44 +380,73 @@ export default function TicketModal({
                 </button>
               )}
             </div>
-            {mediaLoading ? (
-              <div className="flex h-[210px] w-full items-center justify-center rounded-xl bg-black">
+
+            <div className="flex h-[160px] w-full items-center justify-center overflow-hidden rounded-xl bg-black">
+              {mediaKind === "screenshot" ? (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setLightboxOpen(true);
+                  }}
+                  aria-label="Ampliar captura"
+                  className="group relative block h-full w-full cursor-zoom-in"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={screenshot}
+                    alt="Captura técnica"
+                    className="mx-auto h-full max-h-[160px] w-full object-contain"
+                  />
+                  <span className="pointer-events-none absolute bottom-2 right-2 flex items-center gap-1.5 rounded-lg border border-[#2A2C38] bg-[#0B0C10]/85 px-2 py-1 text-[10px] font-semibold text-[#E5E7EB] opacity-0 shadow-[0_8px_20px_rgba(0,0,0,0.5)] backdrop-blur transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+                    <ZoomIn className="h-3 w-3 text-[#00E5FF]" />
+                    Ampliar captura
+                  </span>
+                </button>
+              ) : videoMissing ? (
+                <p className="px-4 text-center text-[11px] font-semibold leading-snug text-slate-300">
+                  Este ticket se creó como video, pero la grabación nunca llegó
+                  al servidor (se envió a una versión vieja de FIXEA). Pedile al
+                  cliente que actualice la extensión y lo vuelva a grabar.
+                </p>
+              ) : mediaLoading ? (
                 <FixeaLoader size={22} label="Cargando video…" />
-              </div>
-            ) : videoUrl ? (
-              <video
-                src={videoUrl}
-                controls
-                playsInline
-                preload="metadata"
-                className="max-h-[210px] w-full rounded-xl bg-black object-contain"
-              />
-            ) : (
-              <p className="rounded-xl border border-[#FF007F]/30 bg-[#FF007F]/10 px-3 py-3 text-center text-[11px] font-semibold text-[#FF8FBF]">
-                {mediaError || "Este ticket no tiene un video disponible."}
-              </p>
-            )}
+              ) : videoUrl ? (
+                <video
+                  src={videoUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="h-full max-h-[160px] w-full object-contain"
+                />
+              ) : (
+                <p className="px-4 text-center text-[11px] font-semibold text-[#FF8FBF]">
+                  {mediaError || "Este ticket no tiene un video disponible."}
+                </p>
+              )}
+            </div>
           </div>
         )}
 
-        <div className="space-y-2.5 p-4">
+        <div className="space-y-2 p-3.5">
           <h2
-            className={`text-sm font-bold text-white ${
-              hasVideo || videoMissing || screenshot ? "" : "pr-10"
-            }`}
+            className={`text-sm font-bold text-white ${mediaKind ? "" : "pr-10"}`}
           >
             <span className="font-normal text-slate-300">Proyecto:</span>{" "}
             <span className="font-extrabold text-white text-base">
               {ticket?.project || "Sin proyecto"}
             </span>
           </h2>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1.5">
               <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-[#1F2029] p-2.5">
                 <span className="flex shrink-0 items-center justify-center rounded-lg border border-[#FFD600]/25 bg-[#FFD600]/10 p-1.5 shadow-[0_0_14px_rgba(255,214,0,0.18)]">
                   <IdeaGlowIcon className="h-5 w-5" />
                 </span>
-                <p className="min-w-0 break-words text-xs font-medium italic leading-snug text-white">
+                <p
+                  title={ticket?.title || undefined}
+                  className="line-clamp-3 min-w-0 break-words text-xs font-medium italic leading-snug text-white"
+                >
                   {quoteComment(ticket?.title)}
                 </p>
               </div>
@@ -638,7 +646,7 @@ export default function TicketModal({
             </div>
           </div>
 
-          <div className="space-y-2 border-t border-slate-800 pt-2.5">
+          <div className="space-y-2 border-t border-slate-800 pt-2">
             <div className="text-[12px] font-bold text-[#F1F5F9] flex items-center justify-between">
               <span className="text-[#00E5FF]">Solución aplicada</span>
               <span className="text-slate-500 text-[10px]">Cambios</span>
@@ -668,19 +676,22 @@ export default function TicketModal({
                     ? ` · ${formatDateTime(ticket.clientNoteAt)}`
                     : ""}
                 </p>
-                <p className="text-[11px] text-slate-200 leading-snug whitespace-pre-wrap">
+                <p
+                  title={ticket.clientNote}
+                  className="line-clamp-2 text-[11px] text-slate-200 leading-snug whitespace-pre-wrap"
+                >
                   {ticket.clientNote}
                 </p>
               </div>
             )}
 
-            <div className="bg-[#1F2029] border border-slate-800 rounded-xl p-2 text-xs space-y-1 max-h-16 overflow-y-auto">
+            <div className="bg-[#1F2029] border border-slate-800 rounded-xl px-2 py-1.5 text-xs space-y-1">
               {resolutionHistory.length === 0 && (
                 <p className="text-[11px] italic text-slate-500">
                   Todavía no se envió una respuesta al cliente.
                 </p>
               )}
-              {resolutionHistory.map((item, idx) => (
+              {resolutionHistory.slice(-1).map((item, idx) => (
                 <div
                   key={idx}
                   className="flex justify-between items-start gap-2"
@@ -688,7 +699,10 @@ export default function TicketModal({
                   <span className="text-[#00E5FF] font-semibold text-[12px]">
                     {item.author}:
                   </span>
-                  <p className="text-slate-300 flex-1 text-[12px] leading-tight">
+                  <p
+                    title={item.text}
+                    className="line-clamp-2 text-slate-300 flex-1 text-[12px] leading-tight"
+                  >
                     {item.text}
                   </p>
                   {item.time && (
@@ -714,6 +728,7 @@ export default function TicketModal({
 
                 <button
                   type="submit"
+                  title="Al enviar la solución, el ticket pasa a En Proceso a la espera de validación del cliente."
                   disabled={savingNote || !devResponse.trim()}
                   className="px-4 py-1.5 bg-[#00E5FF] hover:bg-[#00E5FF] text-[#1F2029] rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-[0_0_12px_rgba(0,229,255,0.25)] disabled:cursor-not-allowed disabled:opacity-60"
                 >
@@ -726,15 +741,10 @@ export default function TicketModal({
                 </button>
               </div>
 
-              {noteError ? (
-                <div className="flex items-center gap-2 text-[10px] text-[#FF003C] bg-[#0B0C10]/40 border border-[#FF003C]/40 rounded-xl px-3 py-2">
+              {noteError && (
+                <div className="flex items-center gap-2 text-[10px] text-[#FF003C] bg-[#0B0C10]/40 border border-[#FF003C]/40 rounded-xl px-3 py-1.5">
                   <span>{noteError}</span>
                 </div>
-              ) : (
-                <p className="text-[10px] text-slate-500 italic text-center">
-                  Al enviar la solución, el ticket pasa a En Proceso a la espera
-                  de validación del cliente.
-                </p>
               )}
             </form>
             )}
