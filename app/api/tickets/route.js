@@ -9,7 +9,12 @@ import {
 import { projectMatchesOrigin } from "@/lib/projectMatch";
 import { ObjectId } from "mongodb";
 import { EXTENSION_CORS_HEADERS, withHeaders, preflightResponse } from "@/lib/cors";
-import { TICKETS_COLLECTION, parseTicketMetadata } from "@/models/Ticket";
+import {
+  TICKETS_COLLECTION,
+  ensureTicketIndexes,
+  parseClientTicketId,
+  parseTicketMetadata,
+} from "@/models/Ticket";
 import { notifyTicketCreated } from "@/lib/notify";
 import { resolveAppUrl } from "@/lib/appUrl";
 
@@ -276,6 +281,16 @@ async function authorizeBySiteMatch(db, body) {
   return { ok: true, session: null, project, via: "site" };
 }
 
+function duplicateTicketResponse(existing) {
+  console.log(
+    `Fixea: POST /api/tickets duplicado (clientTicketId=${existing.clientTicketId}); se devuelve ${String(existing._id)} sin notificar.`,
+  );
+  return NextResponse.json(
+    { success: true, duplicate: true, ticket: existing },
+    { status: 200, headers: CORS_HEADERS },
+  );
+}
+
 async function createTicket(request) {
   try {
     const body = await request.json();
@@ -453,9 +468,38 @@ async function createTicket(request) {
       createdAt: new Date(),
     };
 
-    const result = await db
-      .collection(TICKETS_COLLECTION)
-      .insertOne(newTicketData);
+    // Idempotencia: si este ticket ya llegó (reintento de la extensión, POST
+    // que el cliente dio por vencido pero el server completó, dos pestañas),
+    // devolvemos el existente sin crear otro ni volver a notificar.
+    const clientTicketId = parseClientTicketId(body);
+    const tickets = db.collection(TICKETS_COLLECTION);
+    const findExisting = () =>
+      clientTicketId && newTicketData.projectId
+        ? tickets.findOne(
+            { projectId: newTicketData.projectId, clientTicketId },
+            { projection: { videoUrl: 0, screenshotUrl: 0 } },
+          )
+        : null;
+
+    if (clientTicketId) {
+      newTicketData.clientTicketId = clientTicketId;
+      await ensureTicketIndexes(db);
+      const existing = await findExisting();
+      if (existing) return duplicateTicketResponse(existing);
+    }
+
+    let result;
+    try {
+      result = await tickets.insertOne(newTicketData);
+    } catch (error) {
+      // Dos requests simultáneos con el mismo clientTicketId: el índice único
+      // deja pasar uno solo; el otro responde con el ticket ya creado.
+      if (error?.code === 11000 && clientTicketId) {
+        const existing = await findExisting();
+        if (existing) return duplicateTicketResponse(existing);
+      }
+      throw error;
+    }
 
     await notifyTicketCreated(
       db,
