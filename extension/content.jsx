@@ -66,7 +66,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
 
   // ---- Aislamiento del Dashboard de FIXEA ----
   const LOOPBACK_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
-  const DASHBOARD_DEV_PORTS = new Set(["3000"]);
+  const DASHBOARD_DEV_PORTS = new Set();
 
   function parseOrigin(value) {
     try {
