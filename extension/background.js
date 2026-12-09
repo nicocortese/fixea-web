@@ -1,5 +1,10 @@
 const DEFAULT_API_BASE = __FIXEA_API_BASE__;
 const REQUEST_TIMEOUT_MS = 8000;
+// Crear un ticket puede subir un video de varios MB: con 8 s el cliente
+// abortaba mientras el server terminaba de guardarlo y mandar el mail, y el
+// reintento generaba un duplicado. El server además deduplica por
+// clientTicketId.
+const CREATE_TICKET_TIMEOUT_MS = 45000;
 const PROBE_TIMEOUT_MS = 4000;
 const MATCH_TIMEOUT_MS = 6000;
 const MATCH_TIMEOUT_DEV_MS = 15000;
@@ -503,15 +508,23 @@ async function createTicket(payload) {
   let res;
 
   try {
-    res = await fetchWithTimeout(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        ...(await keyHeaders(body?.projectId)),
+    res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          ...(await keyHeaders(body?.projectId)),
+        },
+        body: JSON.stringify(
+          body?.id != null && !body.clientTicketId
+            ? { ...body, clientTicketId: String(body.id) }
+            : body || {},
+        ),
       },
-      body: JSON.stringify(body || {}),
-    });
+      CREATE_TICKET_TIMEOUT_MS,
+    );
   } catch (error) {
     console.warn(
       `Fixea: no se pudo conectar con ${endpoint}. ` +
