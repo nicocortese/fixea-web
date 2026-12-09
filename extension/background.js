@@ -24,15 +24,15 @@ const ENVIRONMENT_STORAGE_KEYS = [
 
 const CONTENT_REFRESH_ACTION = "fixea_refresh_environment";
 
-const DASHBOARD_DEV_URL_RE =
-  /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):3000(?:[/?#]|$)/i;
+// Solo el Dashboard oficial queda fuera del content script (igual que en
+// manifest.json). localhost:3000 es un proyecto cliente más.
+const PRODUCTION_DASHBOARD_ORIGIN = "https://fixea-web.vercel.app";
 
 function isDashboardUrl(url) {
   const value = typeof url === "string" ? url : "";
   if (!value) return false;
-  if (DASHBOARD_DEV_URL_RE.test(value)) return true;
   try {
-    return new URL(value).origin === new URL(DEFAULT_API_BASE).origin;
+    return new URL(value).origin === PRODUCTION_DASHBOARD_ORIGIN;
   } catch {
     return false;
   }
@@ -45,7 +45,7 @@ function requestTabEnvironmentRefresh(tabId) {
   chrome.tabs.get(tabId, (tab) => {
     if (chrome.runtime.lastError || !tab?.url) return;
     if (!/^https?:/i.test(tab.url)) return;
-    if (DASHBOARD_DEV_URL_RE.test(tab.url)) return;
+    if (isDashboardUrl(tab.url)) return;
 
     chrome.tabs.sendMessage(
       tabId,
@@ -64,7 +64,7 @@ function notifyOpenTabsEnvironmentChanged() {
 
       (tabs || []).forEach((tab) => {
         if (!tab?.id) return;
-        if (DASHBOARD_DEV_URL_RE.test(tab.url || "")) return;
+        if (isDashboardUrl(tab.url)) return;
         chrome.tabs.sendMessage(
           tab.id,
           { action: CONTENT_REFRESH_ACTION },
@@ -577,7 +577,7 @@ async function notifyDashboardTicketsChanged() {
     chrome.tabs.query({ url: Array.from(patterns) }, (tabs) => {
       (tabs || []).forEach((tab) => {
         if (!tab?.id) return;
-        if (DASHBOARD_DEV_URL_RE.test(tab.url || "")) return;
+        if (isDashboardUrl(tab.url)) return;
         chrome.tabs.sendMessage(
           tab.id,
           { action: "fixea_tickets_changed" },

@@ -65,45 +65,19 @@ import ClientToolbar from "../app/components/ClientToolbar";
   }
 
   // ---- Aislamiento del Dashboard de FIXEA ----
-  const LOOPBACK_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
   const DASHBOARD_DEV_PORTS = new Set();
+  const PRODUCTION_DASHBOARD_ORIGIN = "https://fixea-web.vercel.app";
 
-  function parseOrigin(value) {
-    try {
-      return new URL(String(value || "").trim());
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function isSameAppOrigin(a, b) {
-    const first = parseOrigin(a);
-    const second = parseOrigin(b);
-    if (!first || !second) return false;
-    if (first.origin === second.origin) return true;
-
-    return (
-      LOOPBACK_HOST_RE.test(first.hostname) &&
-      LOOPBACK_HOST_RE.test(second.hostname) &&
-      first.protocol === second.protocol &&
-      first.port === second.port
-    );
-  }
-
+  // Solo es Dashboard de FIXEA el origen oficial de producción o una página
+  // que lo declare explícitamente con <meta name="fixea-dashboard">.
+  // Un localhost:3000 cualquiera es un proyecto cliente: ni el puerto ni el
+  // `fixea_dashboard_origin` que haya quedado en su localStorage (de haber
+  // corrido FIXEA en ese mismo puerto antes) lo convierten en Dashboard.
   function detectDashboardPage() {
-    if (isSameAppOrigin(location.origin, DASHBOARD_ORIGIN)) return true;
-
-    if (
-      LOOPBACK_HOST_RE.test(location.hostname) &&
-      DASHBOARD_DEV_PORTS.has(location.port)
-    ) {
-      return true;
-    }
+    if (location.origin === PRODUCTION_DASHBOARD_ORIGIN) return true;
 
     try {
-      if (document.querySelector('meta[name="fixea-dashboard"]')) return true;
-      const cachedOrigin = localStorage.getItem("fixea_dashboard_origin") || "";
-      return !!cachedOrigin && isSameAppOrigin(cachedOrigin, location.origin);
+      return Boolean(document.querySelector('meta[name="fixea-dashboard"]'));
     } catch (error) {
       return false;
     }
@@ -246,7 +220,14 @@ import ClientToolbar from "../app/components/ClientToolbar";
       if (typeof candidate !== "string" || !candidate.trim()) continue;
 
       try {
-        const target = new URL(candidate);
+        // `http://localhost:3000`, `http://localhost:3000/` y el legacy sin
+        // protocolo (`localhost:3000`) se interpretan igual.
+        const trimmed = candidate.trim();
+        const target = new URL(
+          /^https?:\/\//i.test(trimmed)
+            ? trimmed
+            : `${/^(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(trimmed) ? "http" : "https"}://${trimmed}`,
+        );
         const targetHostname = target.hostname.toLowerCase();
         if (!targetHostname) continue;
 

@@ -8,7 +8,7 @@ import {
   findActiveProject,
   toObjectId,
 } from "@/lib/projectAccess";
-import { EXTENSION_CORS_HEADERS, withHeaders } from "@/lib/cors";
+import { EXTENSION_CORS_HEADERS, withHeaders, preflightResponse } from "@/lib/cors";
 import { projectMatchesOrigin } from "@/lib/projectMatch";
 import { notifyTicketStatusChanged } from "@/lib/notify";
 import { resolveAppUrl } from "@/lib/appUrl";
@@ -451,8 +451,8 @@ async function deleteTicket(request, { params }) {
   }
 }
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: EXTENSION_CORS_HEADERS });
+export async function OPTIONS(request) {
+  return preflightResponse(request);
 }
 
 export const PATCH = withHeaders(patchTicket, EXTENSION_CORS_HEADERS);
