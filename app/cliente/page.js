@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import ClientValidation from "../components/ClientValidation";
 import ClientToolbar from "../components/ClientToolbar";
+import ProjectDropdown from "../components/ProjectDropdown";
 import FixeaLoader from "../components/FixeaLoader";
 import JoinProjectForm from "../components/JoinProjectForm";
 import InviteCodeResult from "../components/InviteCodeResult";
@@ -80,6 +81,7 @@ export default function ClientePage() {
   const [projectTargetUrl, setProjectTargetUrl] = useState("");
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState(false);
+  const [projects, setProjects] = useState([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [session, setSession] = useState(null);
 
@@ -185,6 +187,7 @@ export default function ClientePage() {
         console.error("Error al cargar los proyectos:", error);
         if (!active) return;
         setProjectsError(true);
+        setProjects([]);
         setProjectId(null);
         setProjectName("");
         setProjectTargetUrl("");
@@ -193,6 +196,15 @@ export default function ClientePage() {
       }
 
       if (!active) return;
+
+      setProjects(
+        list
+          .map((item) => ({
+            id: String(item.id ?? item._id ?? ""),
+            name: item.name ?? "",
+          }))
+          .filter((item) => item.id && item.name),
+      );
 
       try {
         window.localStorage.setItem(
@@ -477,6 +489,12 @@ export default function ClientePage() {
     const params = new URLSearchParams(window.location.search);
     params.set("projectId", id);
     router.replace(`/cliente?${params.toString()}`, { scroll: false });
+  };
+
+  const handleSelectProject = (id) => {
+    if (!id || String(id) === String(projectId)) return;
+    activateProject(id);
+    setReloadKey((prev) => prev + 1);
   };
 
   const handleProjectJoined = (project, { alreadyMember } = {}) => {
@@ -879,17 +897,37 @@ export default function ClientePage() {
         onClick={(e) => e.stopPropagation()}
         className="fixed top-4 left-4 z-50 flex items-center gap-2"
       >
-        <div
-          title={projectName || "Proyecto"}
-          className="flex max-w-[260px] items-center gap-2 rounded-full border border-slate-700 bg-[#1F2029]/90 px-3.5 py-1.5 shadow-[0_0_15px_rgba(0,0,0,0.5)] backdrop-blur-sm"
-        >
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-            Proyecto
-          </span>
-          <span className="truncate text-xs font-bold text-[#00E5FF]">
-            {projectsLoading ? "Cargando…" : projectName || "Sin proyecto"}
-          </span>
-        </div>
+        {!projectsLoading && !projectsError && projects.length > 1 ? (
+          <ProjectDropdown
+            options={projects}
+            value={projectId ?? ""}
+            onChange={handleSelectProject}
+          />
+        ) : (
+          <div
+            title={projectName || "Proyecto"}
+            className="flex max-w-[260px] items-center gap-2 rounded-full border border-slate-700 bg-[#1F2029]/90 px-3.5 py-1.5 shadow-[0_0_15px_rgba(0,0,0,0.5)] backdrop-blur-sm"
+          >
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Proyecto
+            </span>
+            <span className="truncate text-xs font-bold text-[#00E5FF]">
+              {projectsLoading ? "Cargando…" : projectName || "Sin proyecto"}
+            </span>
+          </div>
+        )}
+
+        {!projectsLoading && !projectsError && (
+          <button
+            type="button"
+            onClick={() => openProjectModal("join")}
+            title="Unirte a un proyecto con su clave"
+            className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#00E5FF]/50 bg-[#00E5FF]/10 px-3 py-1.5 text-xs font-bold text-[#00E5FF] transition-colors hover:bg-[#00E5FF] hover:text-black"
+          >
+            <Plus size={13} aria-hidden="true" />
+            Unirse
+          </button>
+        )}
 
         {!projectsLoading && projectId && (
           <span
