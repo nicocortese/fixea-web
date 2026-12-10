@@ -1,13 +1,13 @@
 import Link from "next/link";
 import Image from "next/image";
 import {
-  ArrowLeft,
   Check,
   Infinity as InfinityIcon,
   Sparkles,
   Users,
 } from "lucide-react";
 import FixeaBolt from "../components/FixeaBolt";
+import BackToHomeButton from "../components/BackToHomeButton";
 
 export const metadata = {
   title: "Planes - FIXEA",
@@ -51,13 +51,7 @@ export default function PlanesPage() {
           />
         </Link>
 
-        <Link
-          href="/inicio"
-          className="flex items-center gap-2 rounded-full border border-slate-700 px-3.5 py-1.5 text-xs font-bold text-slate-300 transition-colors hover:border-[#00E5FF] hover:text-white"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Volver al inicio
-        </Link>
+        <BackToHomeButton className="flex items-center gap-2 rounded-full border border-slate-700 px-3.5 py-1.5 text-xs font-bold text-slate-300 transition-colors hover:border-[#00E5FF] hover:text-white" />
       </header>
 
       <main className="relative z-10 mx-auto max-w-5xl px-5 pb-20">

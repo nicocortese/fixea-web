@@ -8,11 +8,6 @@ import { Code2, User } from "lucide-react";
 import PasswordInput from "../components/PasswordInput";
 import FixeaLoader from "../components/FixeaLoader";
 
-const HOME_BY_ROLE = {
-  dev: "/",
-  client: "/cliente",
-};
-
 const ROLE_OPTIONS = [
   {
     value: "dev",
@@ -34,17 +29,34 @@ const INPUT_CLASS =
 const LABEL_CLASS =
   "mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-400";
 
-function sanitizeNext(value) {
-  if (typeof value !== "string") return "";
-  if (!value.startsWith("/") || value.startsWith("//")) return "";
-  if (value.includes("\\")) return "";
-  return value;
+// Claves que podrían arrastrar identidad/rol de una sesión anterior. La
+// sesión real vive en una cookie httpOnly; acá solo limpiamos rastros.
+const STALE_SESSION_KEYS = [
+  "fixea_session",
+  "fixea_role",
+  "fixea_is_developer",
+  "fixea_user",
+  "fixea_user_id",
+  "fixea_created_by",
+  "fixea_token",
+  "fixea_auth",
+];
+
+function clearStaleSession() {
+  if (typeof window === "undefined") return;
+
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      STALE_SESSION_KEYS.forEach((key) => storage.removeItem(key));
+    } catch {
+      // El storage puede estar bloqueado; no impide iniciar sesión.
+    }
+  }
 }
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const safeNext = sanitizeNext(searchParams.get("next"));
   const inviteFromUrl = (searchParams.get("invite") || "").trim();
 
   const [mode, setMode] = useState(
@@ -119,12 +131,17 @@ function LoginForm() {
         return;
       }
 
-      const home = HOME_BY_ROLE[data.user.role] || "/";
-      const destination =
-        safeNext ||
-        (inviteFromUrl
-          ? `${home}?invite=${encodeURIComponent(inviteFromUrl)}`
-          : home);
+      // Limpiamos cualquier rastro de sesión/rol previo antes de aplicar la
+      // sesión recién iniciada, para que la redirección no dependa de estado
+      // residual. La sesión real la emite la cookie httpOnly del servidor.
+      clearStaleSession();
+
+      // El destino se deriva estrictamente del rol de esta respuesta:
+      // cliente -> /cliente, cualquier otro -> /.
+      const home = data.user.role === "client" ? "/cliente" : "/";
+      const destination = inviteFromUrl
+        ? `${home}?invite=${encodeURIComponent(inviteFromUrl)}`
+        : home;
       router.replace(destination);
       router.refresh();
     } catch (fetchError) {
