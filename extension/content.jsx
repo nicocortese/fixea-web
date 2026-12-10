@@ -1380,15 +1380,42 @@ import ClientToolbar from "../app/components/ClientToolbar";
 
       const remoteId = remote?._id ?? remote?.id;
 
+      // El backend es la fuente de verdad: pisamos SIEMPRE estado y notas con
+      // lo que devuelve el servidor (aunque baje de EN_PROCESO a PENDIENTE),
+      // para que el pin muestre lo mismo que el dashboard del programador.
       return {
         ...ticket,
         remoteId: remoteId != null ? String(remoteId) : ticket.remoteId,
-        status: remote.status || ticket.status,
-        devNote: remote.devNote ?? ticket.devNote,
-        clientNote: remote.clientNote ?? ticket.clientNote,
-        clientNoteAt: remote.clientNoteAt ?? ticket.clientNoteAt,
+        status: remote.status ? String(remote.status).toUpperCase() : ticket.status,
+        devNote: remote.devNote != null ? remote.devNote : "",
+        clientNote: remote.clientNote != null ? remote.clientNote : "",
+        clientNoteAt: remote.clientNoteAt ?? null,
       };
     });
+  }
+
+  // Persiste en el storage local el estado real que devolvió el backend. Sin
+  // esto el merge sólo afectaba al render y, si un refresh fallaba o el pin se
+  // reabría antes de pintar, seguía mostrando el estado viejo (PENDIENTE).
+  function syncLocalTicketsFromRemote() {
+    if (!Array.isArray(remoteTickets) || remoteTickets.length === 0) return;
+
+    const current = getTickets();
+    if (!current.length) return;
+
+    const merged = mergeRemoteState(current, remoteTickets);
+    const changed = merged.some((ticket, index) => {
+      const before = current[index] || {};
+      return (
+        String(before.remoteId ?? "") !== String(ticket.remoteId ?? "") ||
+        statusOf(before) !== statusOf(ticket) ||
+        String(before.devNote ?? "") !== String(ticket.devNote ?? "") ||
+        String(before.clientNote ?? "") !== String(ticket.clientNote ?? "") ||
+        String(before.clientNoteAt ?? "") !== String(ticket.clientNoteAt ?? "")
+      );
+    });
+
+    if (changed) setTickets(merged);
   }
 
   function remoteAnnotations() {
@@ -1700,6 +1727,9 @@ import ClientToolbar from "../app/components/ClientToolbar";
         remoteTickets = response.data.tickets.filter(
           (ticket) => String(ticket?.projectId || "") === linkedProjectId,
         );
+        // Pisamos el storage local con el estado real antes de pintar: así el
+        // pin muestra EN_PROCESO y los botones aunque el fetch se corte luego.
+        syncLocalTicketsFromRemote();
         renderSavedAnnotations();
         finish(true);
       },
@@ -3215,6 +3245,9 @@ import ClientToolbar from "../app/components/ClientToolbar";
           environmentLinked &&
           document.getElementById("fixea-toolbar-container")
         ) {
+          // La barra ya está montada: al "abrirla" igual pedimos el estado
+          // real al backend para no quedarnos con un PENDIENTE viejo.
+          refreshRemoteTickets();
           sendResponse({ ok: true, mode: "toolbar" });
           return false;
         }
@@ -3283,6 +3316,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
           removeConnectCard();
           if (!serverReachable) showOfflineBanner();
           buildToolbar();
+          refreshRemoteTickets();
           // Modo por defecto: comentario/ticket con cursor crosshair. No
           // forzamos la herramienta "pin" para no dejar el cursor pegado.
           setMode(null);

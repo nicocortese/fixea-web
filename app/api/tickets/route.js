@@ -93,16 +93,35 @@ async function getTickets(request) {
 
     const requestedId = query.projectId;
 
+    // Autorización por origen/sitio: la extensión que corre sobre el sitio del
+    // cliente no trae cookie ni Key. Se valida que `origin`/`pageUrl`/`url`
+    // coincida con el `targetUrl` del proyecto, igual que al crear un ticket.
+    const siteMatch = () =>
+      authorizeBySiteMatch(db, {
+        projectId: requestedId,
+        pageUrl:
+          params.get("origin") || params.get("pageUrl") || params.get("url") || "",
+      });
+
     if (session) {
       const memberIds = await memberProjectIds(db, session.userId);
 
       if (requestedId && !memberIds.includes(requestedId)) {
         const access = await authorizeProjectAccess(request, db, requestedId);
-        if (!access.ok) {
-          return NextResponse.json(
-            { success: false, error: access.error },
-            { status: access.status },
-          );
+        if (access.ok) {
+          query.projectId = String(access.project._id);
+        } else {
+          // Una sesión existe pero no es miembro (típico: cliente logueado en
+          // el dashboard). Igual dejamos leer por origen para que el pin vea
+          // el estado real del ticket sobre su propio sitio.
+          const bySite = await siteMatch();
+          if (!bySite) {
+            return NextResponse.json(
+              { success: false, error: access.error },
+              { status: access.status },
+            );
+          }
+          query.projectId = String(bySite.project._id);
         }
       } else if (!requestedId) {
         query.projectId = projectIdFilter(memberIds);
@@ -116,10 +135,7 @@ async function getTickets(request) {
         // El cliente que abre el sitio con la extensión no tiene sesión ni Key:
         // se autoriza por origen, igual que al crear un ticket. Sin esto el
         // cliente nunca ve el estado actualizado de sus reportes.
-        const bySite = await authorizeBySiteMatch(db, {
-          projectId: requestedId,
-          pageUrl: params.get("origin") || params.get("pageUrl") || "",
-        });
+        const bySite = await siteMatch();
 
         if (!bySite) {
           return NextResponse.json(
@@ -532,5 +548,8 @@ async function createTicket(request) {
   }
 }
 
-export const GET = withHeaders(getTickets);
+// GET también responde CORS abierto (como POST): la extensión lo consulta
+// desde el sitio del cliente con `credentials: "include"` y, sobre todo, lee
+// el estado real de los tickets desde un origen externo.
+export const GET = withHeaders(getTickets, CORS_HEADERS);
 export const POST = withHeaders(createTicket, CORS_HEADERS);
