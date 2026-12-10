@@ -4,6 +4,7 @@ export const NOTIFICATION_TYPES = [
   "ticket_created",
   "ticket_reopened",
   "ticket_resolved",
+  "ticket_feedback",
 ];
 
 let notificationIndexesReady = false;

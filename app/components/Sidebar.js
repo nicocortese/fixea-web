@@ -366,7 +366,9 @@ function NotificationsPanel({
           )}
 
           {notifications.map((notification) => {
-            const reopened = notification.type === 'ticket_reopened';
+            const reopened =
+              notification.type === 'ticket_reopened' ||
+              notification.type === 'ticket_feedback';
             return (
               <button
                 key={notification.id}

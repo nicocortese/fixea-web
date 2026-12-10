@@ -1340,23 +1340,53 @@ import ClientToolbar from "../app/components/ClientToolbar";
     return value != null ? String(value) : "";
   }
 
+  // Resuelve el id remoto aunque la anotación local tenga IDs viejos: si no hay
+  // `remoteId`, busca el ticket del servidor por id local o clientTicketId.
+  function resolveRemoteId(ticket) {
+    const direct = remoteIdOf(ticket);
+    if (direct) return direct;
+
+    const localId = ticket?.id != null ? String(ticket.id) : "";
+    if (!localId) return "";
+
+    const remote = remoteTickets.find(
+      (item) =>
+        String(item?._id) === localId ||
+        String(item?.id) === localId ||
+        String(item?.clientTicketId) === localId,
+    );
+
+    return remote ? String(remote._id ?? remote.id) : "";
+  }
+
   function mergeRemoteState(localTickets, remoteList) {
-    const byRemoteId = new Map();
+    const byId = new Map();
 
     remoteList.forEach((ticket) => {
-      [ticket?._id, ticket?.id].forEach((value) => {
-        if (value != null) byRemoteId.set(String(value), ticket);
+      [ticket?._id, ticket?.id, ticket?.clientTicketId].forEach((value) => {
+        if (value != null && value !== "") byId.set(String(value), ticket);
       });
     });
 
     return localTickets.map((ticket) => {
-      const remote = byRemoteId.get(remoteIdOf(ticket));
+      // Emparejamos por remoteId, por id local o por clientTicketId. Los
+      // tickets sincronizados con versiones viejas pueden no tener `remoteId`;
+      // con esta búsqueda igual reciben el estado/nota del servidor.
+      const keys = [remoteIdOf(ticket), ticket?.id, ticket?.clientTicketId]
+        .filter((value) => value != null && value !== "")
+        .map(String);
+      const remote = keys.map((key) => byId.get(key)).find(Boolean);
       if (!remote) return ticket;
+
+      const remoteId = remote?._id ?? remote?.id;
 
       return {
         ...ticket,
+        remoteId: remoteId != null ? String(remoteId) : ticket.remoteId,
         status: remote.status || ticket.status,
         devNote: remote.devNote ?? ticket.devNote,
+        clientNote: remote.clientNote ?? ticket.clientNote,
+        clientNoteAt: remote.clientNoteAt ?? ticket.clientNoteAt,
       };
     });
   }
@@ -3805,8 +3835,15 @@ import ClientToolbar from "../app/components/ClientToolbar";
 
   function statusPopoverMarkup(ann, status) {
     const color = STATUS_STYLES[status].color;
-    const canVerify = status === "EN_PROCESO" && !!remoteIdOf(ann);
+    // El cliente puede verificar apenas el ticket está EN_PROCESO (con nota del
+    // programador). No lo bloqueamos por `remoteId`/IDs viejos: la API valida
+    // el acceso por rol + proyecto.
+    const canVerify = status === "EN_PROCESO";
     const canReopen = status === "FINALIZADO" && !!remoteIdOf(ann);
+    const rejectKeepsStatus = status === "EN_PROCESO";
+    const reopenConfirmLabel = rejectKeepsStatus
+      ? "Enviar y avisar"
+      : "Enviar y reabrir";
 
     const videoBlock =
       ann.hasVideo || ann.videoUrl
@@ -3828,7 +3865,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
               Cancelar
             </button>
             <button type="button" data-action="reject-confirm" class="fixea-status-btn fixea-status-reject">
-              Enviar y reabrir
+              ${reopenConfirmLabel}
             </button>
           </div>
         </div>`;
@@ -3857,8 +3894,6 @@ import ClientToolbar from "../app/components/ClientToolbar";
         ${reopenForm}`;
     } else if (status === "FINALIZADO") {
       footer = `<p class="fixea-status-note fixea-status-ok">Corrección verificada por el cliente.</p>`;
-    } else if (status === "EN_PROCESO") {
-      footer = `<p class="fixea-status-note">Sincronizá el ticket para poder verificarlo.</p>`;
     } else {
       footer = `<p class="fixea-status-note">El programador todavía no tomó este reporte.</p>`;
     }
@@ -3972,6 +4007,10 @@ import ClientToolbar from "../app/components/ClientToolbar";
         const action = button.dataset.action;
         const reopenForm = popover.querySelector(".fixea-status-reopen");
         const noteField = popover.querySelector("#fixea-reopen-note");
+        // EN_PROCESO: rechazar mantiene el estado y sólo deja feedback.
+        // FINALIZADO: rechazar reabre el ticket a PENDIENTE.
+        const rejectStatus =
+          statusOf(ann) === "FINALIZADO" ? "PENDIENTE" : "EN_PROCESO";
 
         if (action === "approve") {
           verifyTicket(ann, "FINALIZADO", popover, "");
@@ -3980,7 +4019,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
 
         if (action === "reject" || action === "reopen") {
           if (!reopenForm) {
-            verifyTicket(ann, "PENDIENTE", popover, "");
+            verifyTicket(ann, rejectStatus, popover, "");
             return;
           }
           reopenForm.hidden = false;
@@ -3994,7 +4033,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
         }
 
         if (action === "reject-confirm") {
-          verifyTicket(ann, "PENDIENTE", popover, noteField?.value || "");
+          verifyTicket(ann, rejectStatus, popover, noteField?.value || "");
         }
       });
     });
@@ -4009,7 +4048,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
   }
 
   function verifyTicket(ann, nextStatus, popover, clientNote = "") {
-    const remoteId = remoteIdOf(ann);
+    const remoteId = resolveRemoteId(ann);
 
     if (!remoteId) {
       showToast("El ticket todavía no está sincronizado");
@@ -4031,7 +4070,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
         projectId: linkedProjectId,
         pageUrl: location.href,
         verifiedByName: currentReporterName || projectClientName || "",
-        clientNote: nextStatus === "PENDIENTE" ? note : "",
+        clientNote: nextStatus !== "FINALIZADO" ? note : "",
       },
       (response) => {
         if (!response?.ok) {
@@ -4057,7 +4096,7 @@ import ClientToolbar from "../app/components/ClientToolbar";
         ann.status = nextStatus;
         if (updated.devNote !== undefined) ann.devNote = updated.devNote;
         if (ann.remoteId === undefined) ann.remoteId = remoteId;
-        if (nextStatus === "PENDIENTE") {
+        if (nextStatus !== "FINALIZADO") {
           ann.clientNote = updated.clientNote ?? note;
           ann.clientNoteAt = updated.clientNoteAt ?? new Date().toISOString();
         }
@@ -4085,6 +4124,12 @@ import ClientToolbar from "../app/components/ClientToolbar";
 
         if (nextStatus === "FINALIZADO") {
           showToast("¡Fix aprobado correctamente!", "success");
+        } else if (nextStatus === "EN_PROCESO") {
+          showToast(
+            note
+              ? "Le avisamos al programador qué sigue fallando"
+              : "Le avisamos al programador que sigue roto",
+          );
         } else {
           showToast(
             note

@@ -707,7 +707,7 @@ async function updateTicketStatus(
       body: JSON.stringify({
         status: nextStatus,
         ...(page ? { pageUrl: page } : {}),
-        ...(note && nextStatus === "PENDIENTE" ? { clientNote: note } : {}),
+        ...(note && nextStatus !== "FINALIZADO" ? { clientNote: note } : {}),
         ...(nextStatus === "FINALIZADO" && verifiedByName
           ? { verifiedByName }
           : {}),

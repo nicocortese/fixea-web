@@ -576,7 +576,7 @@ export default function ClientePage() {
     }
   };
 
-  const updateTicketStatus = async (nextStatus) => {
+  const updateTicketStatus = async (nextStatus, { clientNote = "" } = {}) => {
     if (isUpdating) return false;
 
     const ticketIdentifier = activeTicket?._id
@@ -601,7 +601,9 @@ export default function ClientePage() {
       return false;
     }
 
-    if (nextStatus === "PENDIENTE" && currentStatus !== "EN_PROCESO") {
+    // Rechazar NO reabre: el ticket se mantiene en EN_PROCESO para que el
+    // programador siga trabajando con el feedback del cliente.
+    if (nextStatus === "EN_PROCESO" && currentStatus !== "EN_PROCESO") {
       showNotice("error", "Este ticket no tiene una corrección para rechazar.");
       return false;
     }
@@ -614,7 +616,12 @@ export default function ClientePage() {
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: nextStatus }),
+          body: JSON.stringify({
+            status: nextStatus,
+            ...(typeof clientNote === "string" && clientNote.trim()
+              ? { clientNote: clientNote.trim() }
+              : {}),
+          }),
         },
       );
       const data = await res.json().catch(() => null);
@@ -661,7 +668,7 @@ export default function ClientePage() {
         "success",
         nextStatus === "FINALIZADO"
           ? "Fix aprobado correctamente"
-          : "Ticket devuelto a pendientes",
+          : "Le avisamos al programador que sigue roto",
       );
       return true;
     } catch (error) {
@@ -674,7 +681,10 @@ export default function ClientePage() {
   };
 
   const handleApprove = () => updateTicketStatus("FINALIZADO");
-  const handleReject = () => updateTicketStatus("PENDIENTE");
+  const handleReject = () =>
+    updateTicketStatus("EN_PROCESO", {
+      clientNote: "El cliente probó la corrección y el problema sigue ocurriendo.",
+    });
 
   const linkedTicketIds = useMemo(
     () =>

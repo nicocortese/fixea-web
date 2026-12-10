@@ -6,11 +6,12 @@ import { USERS_COLLECTION } from "@/models/User";
 import {
   authorizeProjectAccess,
   findActiveProject,
+  membershipOf,
   toObjectId,
 } from "@/lib/projectAccess";
 import { EXTENSION_CORS_HEADERS, withHeaders, preflightResponse } from "@/lib/cors";
 import { projectMatchesOrigin } from "@/lib/projectMatch";
-import { notifyTicketStatusChanged } from "@/lib/notify";
+import { notifyTicketFeedback, notifyTicketStatusChanged } from "@/lib/notify";
 import { resolveAppUrl } from "@/lib/appUrl";
 
 async function canDeleteFromSite(request, db, id) {
@@ -88,9 +89,44 @@ async function authorizeTicketAccess(request, db, id, body) {
 const VALID_STATUSES = ["PENDIENTE", "EN_PROCESO", "FINALIZADO"];
 
 const DEVELOPER_ROLES = ["dev", "developer", "admin", "programador"];
+const CLIENT_ROLES = ["client", "cliente"];
 
 function isDeveloperRole(role) {
   return DEVELOPER_ROLES.includes(String(role || "").trim().toLowerCase());
+}
+
+function isClientRole(role) {
+  return CLIENT_ROLES.includes(String(role || "").trim().toLowerCase());
+}
+
+// Un cliente verifica (o rechaza) un ticket EN_PROCESO. Se autoriza por rol
+// "client" más un vínculo con el proyecto que resista IDs viejos: haber creado
+// el ticket, seguir siendo miembro del proyecto o estar parado en el sitio
+// objetivo del proyecto (mismo criterio que el cliente sin sesión).
+const CLIENT_VERIFY_STATUSES = ["FINALIZADO", "EN_PROCESO"];
+
+async function canClientVerifyTicket(request, db, id, session, targetStatus, body) {
+  if (!isClientRole(session?.role)) return false;
+  if (!CLIENT_VERIFY_STATUSES.includes(targetStatus)) return false;
+
+  const ticket = await db.collection("tickets").findOne(buildTicketQuery(id), {
+    projection: { status: 1, projectId: 1, createdBy: 1, userId: 1 },
+  });
+
+  if (!ticket) return false;
+  if ((ticket.status || "PENDIENTE") !== "EN_PROCESO") return false;
+
+  const sessionId = String(session.userId || "");
+  const creator = ticket.createdBy ?? ticket.userId ?? null;
+  if (creator != null && String(creator) === sessionId) return true;
+
+  const project = await findActiveProject(
+    db,
+    ticket.projectId ? String(ticket.projectId) : "",
+  );
+  if (project && membershipOf(project, session.userId)) return true;
+
+  return canUpdateFromSite(request, db, id, body);
 }
 
 function displayName(user) {
@@ -246,14 +282,33 @@ async function patchTicket(request, { params }) {
     const denied = await authorizeTicketAccess(request, db, id, body);
 
     if (denied) {
-      // El cliente del sitio puede aprobar (FINALIZADO) o reabrir (PENDIENTE).
+      const isAuthDenied = denied.status === 401 || denied.status === 403;
+
+      // El cliente del sitio puede aprobar (FINALIZADO), rechazar sin reabrir
+      // (EN_PROCESO) o reabrir (PENDIENTE).
       const canSiteUpdate =
-        (denied.status === 401 || denied.status === 403) &&
+        isAuthDenied &&
         hasStatus &&
-        ["FINALIZADO", "PENDIENTE"].includes(updates.status) &&
+        ["FINALIZADO", "PENDIENTE", "EN_PROCESO"].includes(updates.status) &&
         (await canUpdateFromSite(request, db, id, body));
 
-      if (!canSiteUpdate) return denied;
+      // Cliente con sesión (rol "client") vinculado al proyecto: puede aprobar
+      // o rechazar un ticket EN_PROCESO aunque sus IDs viejos no coincidan con
+      // la membresía actual del proyecto.
+      const canClientVerify =
+        !canSiteUpdate &&
+        isAuthDenied &&
+        hasStatus &&
+        (await canClientVerifyTicket(
+          request,
+          db,
+          id,
+          session,
+          updates.status,
+          body,
+        ));
+
+      if (!canSiteUpdate && !canClientVerify) return denied;
     }
 
     if (hasStatus) {
@@ -344,7 +399,12 @@ async function patchTicket(request, { params }) {
         updates.verifiedBy = null;
         updates.verifiedByName = null;
 
-        if (currentStatus === "FINALIZADO" || currentStatus === "EN_PROCESO") {
+        // Sólo marcamos reapertura cuando el estado realmente cambia. Un
+        // rechazo del cliente mantiene EN_PROCESO y no debe contar como reopen.
+        if (
+          updates.status !== currentStatus &&
+          (currentStatus === "FINALIZADO" || currentStatus === "EN_PROCESO")
+        ) {
           updates.reopenedAt = new Date();
           updates.reopenedFrom = currentStatus;
         }
@@ -383,6 +443,36 @@ async function patchTicket(request, { params }) {
       } catch (notifyError) {
         console.error(
           "Fixea: no se pudo notificar el cambio de estado",
+          notifyError?.message || notifyError,
+        );
+      }
+    }
+
+    // Feedback del cliente que NO cambia el estado: rechazó la corrección pero
+    // el ticket sigue en EN_PROCESO para que el programador siga trabajando.
+    const clientFeedbackOnOpen =
+      hasClientNote &&
+      updatedTicket.status === "EN_PROCESO" &&
+      (!hasStatus || previousStatus === "EN_PROCESO") &&
+      !isDeveloperRole(session?.role);
+
+    if (clientFeedbackOnOpen) {
+      try {
+        await notifyTicketFeedback(db, {
+          ticket: updatedTicket,
+          actorSession: session,
+          actorRole: session?.role || "client",
+          actorName:
+            (typeof body?.verifiedByName === "string" &&
+              body.verifiedByName) ||
+            (typeof body?.author === "string" && body.author) ||
+            "",
+          clientNote: updates.clientNote || "",
+          appUrl: resolveAppUrl(request),
+        });
+      } catch (notifyError) {
+        console.error(
+          "Fixea: no se pudo notificar el feedback del cliente",
           notifyError?.message || notifyError,
         );
       }

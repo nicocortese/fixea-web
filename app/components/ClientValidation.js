@@ -207,8 +207,8 @@ export default function ClientValidation({
                 <span className="text-[#FF003C] font-semibold">
                   &quot;Sigue roto&quot;
                 </span>
-                , el ticket reingresará a la columna de pendientes y se notificará
-                al desarrollador para su revisión.
+                , el ticket queda en proceso y le avisamos al programador con tu
+                feedback para que siga trabajando.
               </p>
             </>
           ) : isFinished ? (
